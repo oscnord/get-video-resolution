@@ -23,7 +23,19 @@ export function buildSignal(options: FetchOptions): {
   if (options.timeout) signals.push(timeoutSignal(options.timeout));
   if (signals.length === 0) return { signal: undefined };
   if (signals.length === 1) return { signal: signals[0] };
-  return { signal: AbortSignal.any(signals) };
+  return { signal: anySignal(signals) };
+}
+
+/** `AbortSignal.any` is missing before Node 18.17 and Safari 17.4. */
+function anySignal(signals: AbortSignal[]): AbortSignal {
+  if (AbortSignal.any) return AbortSignal.any(signals);
+  const controller = new AbortController();
+  for (const signal of signals) {
+    const abort = () => controller.abort(signal.reason);
+    if (signal.aborted) abort();
+    signal.addEventListener("abort", abort, { once: true });
+  }
+  return controller.signal;
 }
 
 function timeoutSignal(timeout: number): AbortSignal {

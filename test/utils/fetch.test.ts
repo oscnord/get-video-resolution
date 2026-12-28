@@ -109,3 +109,30 @@ describe("a failed request is a NetworkError for media files and manifests alike
     });
   });
 });
+
+test("timeout and signal combine where AbortSignal.any does not exist", async () => {
+  const any = AbortSignal.any;
+  const neverSettles = (_url: string, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      const { signal } = init ?? {};
+      signal?.addEventListener("abort", () => reject(signal.reason));
+    });
+  const load = (options: { signal: AbortSignal; timeout: number }) =>
+    loadManifest("https://example.com/v.mpd", {
+      ...options,
+      fetch: neverSettles as typeof fetch,
+    });
+  try {
+    (AbortSignal as { any?: unknown }).any = undefined;
+    const controller = new AbortController();
+    const manual = load({ signal: controller.signal, timeout: 60_000 });
+    controller.abort(new Error("stopped by caller"));
+    await expect(manual).rejects.toThrow("stopped by caller");
+
+    const { signal } = new AbortController();
+    const timedOut = await load({ signal, timeout: 5 }).catch((e) => e);
+    expect(timedOut.cause.name).toBe("TimeoutError");
+  } finally {
+    AbortSignal.any = any;
+  }
+});
