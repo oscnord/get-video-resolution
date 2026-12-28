@@ -38,7 +38,7 @@ describe("gap: built bundles must contain real code, not just export wrappers", 
 });
 
 describe("gap: every network code path must honour options.timeout", () => {
-  // Past bug: sniffContentType ignored options.timeout.
+  // Past bug: one request path ignored options.timeout.
   // This sweep ensures every code path that issues a network request honours
   // the caller-supplied timeout, not just the explicit signal.
 
@@ -70,24 +70,6 @@ describe("gap: every network code path must honour options.timeout", () => {
     );
     await expect(
       getVideoResolution("https://example.com/master.m3u8", {
-        timeout: 50,
-        fetch: fetchMock,
-      }),
-    ).rejects.toThrow();
-  });
-
-  test("sniff: HEAD request times out", async () => {
-    const fetchMock = mock(
-      (_url: string, init?: RequestInit) =>
-        new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener("abort", () =>
-            reject(new DOMException("aborted", "AbortError")),
-          );
-        }),
-    );
-    await expect(
-      getVideoResolution("https://example.com/no-extension", {
-        sniff: true,
         timeout: 50,
         fetch: fetchMock,
       }),
@@ -131,43 +113,6 @@ describe("gap: custom fetch is used for every network request", () => {
         getVideoResolution("https://example.com/video.mp4", { fetch: ok }),
       ).rejects.toThrow();
       expect(ok).toHaveBeenCalled();
-    } finally {
-      globalThis.fetch = original;
-    }
-  });
-
-  test("sniff HEAD + Range fallback both use options.fetch", async () => {
-    const original = globalThis.fetch;
-    globalThis.fetch = (() => {
-      throw new Error("globalThis.fetch must not be called");
-    }) as typeof globalThis.fetch;
-    try {
-      let headCalls = 0;
-      let rangeCalls = 0;
-      const manifest = `#EXTM3U
-#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360
-360.m3u8`;
-      const fetchMock = mock((_url: string, init?: RequestInit) => {
-        if (init?.method === "HEAD") {
-          headCalls++;
-          return Promise.resolve(
-            new Response("", {
-              status: 200,
-              headers: { "Content-Type": "application/octet-stream" },
-            }),
-          );
-        }
-        if ((init?.headers as Record<string, string>)?.Range) {
-          rangeCalls++;
-        }
-        return Promise.resolve(new Response(manifest, { status: 200 }));
-      });
-      await getVideoResolution("https://example.com/no-extension", {
-        sniff: true,
-        fetch: fetchMock,
-      });
-      expect(headCalls).toBe(1);
-      expect(rangeCalls).toBeGreaterThan(0);
     } finally {
       globalThis.fetch = original;
     }

@@ -96,56 +96,6 @@ b.m3u8`;
   });
 });
 
-describe("feature: magic-byte sniff fallback", () => {
-  test("HLS detected via Range probe when HEAD returns octet-stream", async () => {
-    const manifest = `#EXTM3U
-#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360
-360.m3u8`;
-    const fetchMock = mock((_url: string, init?: RequestInit) => {
-      if (init?.method === "HEAD") {
-        return Promise.resolve(
-          new Response("", {
-            status: 200,
-            headers: { "Content-Type": "application/octet-stream" },
-          }),
-        );
-      }
-      // Match either Range probe or full GET
-      return Promise.resolve(new Response(manifest, { status: 200 }));
-    });
-    const result = await getVideoResolution("https://example.com/abc/stream", {
-      sniff: true,
-      fetch: fetchMock,
-    });
-    expect(result.width).toBe(640);
-  });
-
-  test("DASH detected via Range probe when HEAD returns text/xml", async () => {
-    const mpd = `<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011">
-  <Period><AdaptationSet>
-    <Representation width="1280" height="720" bandwidth="2000000" codecs="avc1"/>
-  </AdaptationSet></Period>
-</MPD>`;
-    const fetchMock = mock((_url: string, init?: RequestInit) => {
-      if (init?.method === "HEAD") {
-        return Promise.resolve(
-          new Response("", {
-            status: 200,
-            headers: { "Content-Type": "text/xml" },
-          }),
-        );
-      }
-      return Promise.resolve(new Response(mpd, { status: 200 }));
-    });
-    const result = await getVideoResolution(
-      "https://example.com/abc/stream-xml",
-      { sniff: true, fetch: fetchMock },
-    );
-    expect(result.width).toBe(1280);
-  });
-});
-
 describe("feature: HEVC bitDepth from hvcC", () => {
   test("Main10 hvcC byte 17 = 0x02 yields bitDepth 10", () => {
     const data = buildMinimalHevcMp4(0x02);

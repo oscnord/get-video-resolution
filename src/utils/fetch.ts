@@ -1,4 +1,8 @@
-import { ManifestParseError, NetworkError } from "../errors";
+import {
+  ManifestParseError,
+  NetworkError,
+  VideoResolutionError,
+} from "../errors";
 import { isHttpUrl, toFsPath } from "./source";
 
 export interface FetchOptions {
@@ -16,10 +20,20 @@ export function buildSignal(options: FetchOptions): {
 } {
   const signals: AbortSignal[] = [];
   if (options.signal) signals.push(options.signal);
-  if (options.timeout) signals.push(AbortSignal.timeout(options.timeout));
+  if (options.timeout) signals.push(timeoutSignal(options.timeout));
   if (signals.length === 0) return { signal: undefined };
   if (signals.length === 1) return { signal: signals[0] };
   return { signal: AbortSignal.any(signals) };
+}
+
+function timeoutSignal(timeout: number): AbortSignal {
+  try {
+    return AbortSignal.timeout(timeout);
+  } catch (error) {
+    throw new VideoResolutionError(`Invalid timeout: ${timeout}`, {
+      cause: error,
+    });
+  }
 }
 
 /**
