@@ -54,33 +54,3 @@ describe("HLS multi-codec extraction", () => {
     expect(variants[0].audioTracks?.[0].codec).toBe("mp4a.40.2");
   });
 });
-
-describe("sniff: true with failing HEAD", () => {
-  test("falls through to file parser when HEAD throws", async () => {
-    const fetchMock = mock((_url: string, opts?: RequestInit) => {
-      if (opts && opts.method === "HEAD") {
-        return Promise.reject(new Error("HEAD blocked"));
-      }
-      // GET reaches the file parser, which then issues a Range request;
-      // we return a tiny non-video body so it surfaces as a parse error,
-      // proving we got past the sniff step into the file path.
-      return Promise.resolve(
-        new Response(new Uint8Array(8), {
-          status: 200,
-        }),
-      );
-    });
-    await expect(
-      getVideoResolution("https://example.com/stream", {
-        sniff: true,
-        fetch: fetchMock,
-      }),
-    ).rejects.toThrow();
-    // HEAD was attempted, but we still proceeded to the file parser.
-    const calls = fetchMock.mock.calls;
-    const hadHead = calls.some(
-      ([, opts]) => (opts as RequestInit | undefined)?.method === "HEAD",
-    );
-    expect(hadHead).toBe(true);
-  });
-});

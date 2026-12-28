@@ -1,24 +1,21 @@
 import { parseDash } from "./parsers/dash";
-import { parseFile } from "./parsers/file";
 import { parseHls } from "./parsers/hls";
+import { parseMedia } from "./parsers/media";
 import type {
   GetVideoResolutionOptions,
   VideoInfo,
   VideoSource,
 } from "./types";
+import type { FetchOptions } from "./utils/fetch";
 import { buildSignal } from "./utils/fetch";
+import type { ResolvedSource } from "./utils/source";
 import { isHttpUrl, resolveSource, withoutQuery } from "./utils/source";
 
 /**
  * Get the resolution of a video from a file path, URL, or binary data.
  *
- * Automatically detects the input type:
- * - `.m3u8` -> HLS manifest parser
- * - `.mpd` -> DASH manifest parser
- * - Everything else -> file parser (MP4, WebM, MKV, AVI, etc.)
- *
- * When `sniff: true` and the URL has no recognized extension, a HEAD request
- * is sent to detect the content type.
+ * `.m3u8` and `.mpd` sources are read as HLS and DASH manifests. Anything else
+ * is identified by its content.
  */
 export async function getVideoResolution(
   source: VideoSource,
@@ -33,112 +30,42 @@ export async function getVideoResolution(
   options: GetVideoResolutionOptions = {},
 ): Promise<VideoInfo | VideoInfo[]> {
   const resolved = resolveSource(source);
-
-  // Non-string input goes directly to file parser
-  if (typeof resolved !== "string") {
-    const info = await parseFile(resolved, options);
-    return options.pick === "all" ? [info] : info;
-  }
-
-  const type = await detectType(resolved, options);
-
-  switch (type) {
-    case "hls": {
-      const variants = await parseHls(resolved, options);
-      return pickVariants(variants, options.pick);
-    }
-    case "dash": {
-      const variants = await parseDash(resolved, options);
-      return pickVariants(variants, options.pick);
-    }
-    case "file": {
-      const info = await parseFile(resolved, options);
-      return options.pick === "all" ? [info] : info;
-    }
-  }
+  const variants = await readVariants(
+    resolved,
+    sharedSignal(resolved, options),
+  );
+  return pickVariants(variants, options.pick);
 }
 
-type InputType = "hls" | "dash" | "file";
-
-async function detectType(
-  source: string,
-  options: GetVideoResolutionOptions,
-): Promise<InputType> {
-  const clean = withoutQuery(source).toLowerCase();
-
-  if (clean.endsWith(".m3u8")) return "hls";
-  if (clean.endsWith(".mpd")) return "dash";
-
-  if (options.sniff && isHttpUrl(source)) {
-    return await sniffContentType(source, options);
-  }
-
-  return "file";
+/** One signal for every request, so `timeout` covers the whole call. */
+function sharedSignal(
+  source: ResolvedSource,
+  options: FetchOptions,
+): FetchOptions {
+  const isRemote = typeof source === "string" && isHttpUrl(source);
+  if (!isRemote) return options;
+  return { fetch: options.fetch, ...buildSignal(options) };
 }
 
-async function sniffContentType(
-  url: string,
-  options: GetVideoResolutionOptions,
-): Promise<InputType> {
-  const fetchFn = options.fetch ?? globalThis.fetch;
-  const { signal } = buildSignal(options);
+async function readVariants(
+  source: ResolvedSource,
+  options: FetchOptions,
+): Promise<VideoInfo[]> {
+  if (typeof source !== "string") return await parseMedia(source, options);
 
-  try {
-    const response = await fetchFn(url, { method: "HEAD", signal });
-    const contentType =
-      response.headers.get("content-type")?.toLowerCase() ?? "";
-
-    if (
-      contentType.includes("application/vnd.apple.mpegurl") ||
-      contentType.includes("audio/mpegurl")
-    ) {
-      return "hls";
-    }
-    if (contentType.includes("application/dash+xml")) {
-      return "dash";
-    }
-
-    // Generic content-type — try a tiny Range probe and inspect bytes.
-    if (
-      !contentType ||
-      contentType.includes("application/octet-stream") ||
-      contentType.startsWith("text/plain") ||
-      contentType.startsWith("text/xml") ||
-      contentType.startsWith("application/xml")
-    ) {
-      const magic = await sniffMagicBytes(url, fetchFn, signal);
-      if (magic) return magic;
-    }
-  } catch {
-    // Sniffing failed -- fall through to file parser
-  }
-
-  return "file";
+  const manifest = manifestFromExtension(source);
+  if (manifest === "hls") return await parseHls(source, options);
+  if (manifest === "dash") return await parseDash(source, options);
+  return await parseMedia(source, options);
 }
 
-async function sniffMagicBytes(
-  url: string,
-  fetchFn: typeof globalThis.fetch,
-  signal: AbortSignal | undefined,
-): Promise<InputType | null> {
-  try {
-    const response = await fetchFn(url, {
-      headers: { Range: "bytes=0-2047" },
-      signal,
-    });
-    if (!response.ok && response.status !== 200 && response.status !== 206) {
-      return null;
-    }
-    const buf = new Uint8Array(await response.arrayBuffer());
-    const head = new TextDecoder("utf-8", { fatal: false })
-      .decode(buf.subarray(0, Math.min(buf.length, 2048)))
-      .trimStart();
-    if (head.startsWith("#EXTM3U")) return "hls";
-    if (head.startsWith("<?xml") || /^<MPD\b/.test(head)) return "dash";
-    return "file";
-  } catch {
-    return null;
-  }
+type ManifestType = "hls" | "dash";
+
+function manifestFromExtension(source: string): ManifestType | undefined {
+  const path = withoutQuery(source).toLowerCase();
+  if (path.endsWith(".m3u8")) return "hls";
+  if (path.endsWith(".mpd")) return "dash";
+  return undefined;
 }
 
 function pickVariants(

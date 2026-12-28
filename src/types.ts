@@ -82,13 +82,13 @@ export type VideoSource =
 /** Options accepted by `getVideoResolution`. */
 export interface GetVideoResolutionOptions {
   /**
-   * Abort all network requests after this many milliseconds. Ignored when
-   * `signal` is provided (the caller's signal takes precedence).
+   * Abort all network requests this many milliseconds after the call started.
+   * Combines with `signal`: whichever fires first aborts.
    */
   timeout?: number;
   /**
    * AbortSignal for manual cancellation. Aborts every network request issued
-   * during this call (probe, tail Range, sniff HEAD, manifest GET).
+   * during this call (probe, tail Range, manifest GET).
    */
   signal?: AbortSignal;
   /**
@@ -103,9 +103,6 @@ export interface GetVideoResolutionOptions {
    * - `"all"` returns every variant as `VideoInfo[]`.
    */
   pick?: "highest" | "lowest" | "all";
-  /**
-   * When the URL has no recognizable extension, send a HEAD request and use
-   * `Content-Type` to detect HLS/DASH/file. Off by default.
-   */
+  /** @deprecated Has no effect. Manifests are recognized by their content. */
   sniff?: boolean;
 }

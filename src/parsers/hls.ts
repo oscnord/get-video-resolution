@@ -22,7 +22,13 @@ export async function parseHls(
   source: string,
   options: FetchOptions,
 ): Promise<VideoInfo[]> {
-  const content = await loadManifest(source, options);
+  return parseHlsManifest(await loadManifest(source, options), source);
+}
+
+export function parseHlsManifest(
+  content: string,
+  source?: string,
+): VideoInfo[] {
   const rawVariants = extractRawVariants(content);
 
   if (rawVariants.length === 0) {

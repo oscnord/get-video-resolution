@@ -1,5 +1,5 @@
 import { MediaParseError, VideoResolutionError } from "../errors";
-import type { GetVideoResolutionOptions, VideoInfo } from "../types";
+import type { VideoInfo } from "../types";
 import { getAspectRatio } from "../utils/aspect-ratio";
 import { readU32BE } from "../utils/binary";
 import type { FetchOptions } from "../utils/fetch";
@@ -202,29 +202,27 @@ async function parseUnidentified(
   return parseData(probe);
 }
 
-async function parseViaReader(reader: RangeReader): Promise<VideoInfo> {
-  try {
-    const probe = await reader.read(0, PROBE_SIZE);
-    const size = await reader.size();
-    const format = detectFormat(probe);
+/** Parses the container a probe was taken from, reading more only if needed. */
+export async function parseContainer(
+  reader: RangeReader,
+  probe: Uint8Array,
+): Promise<VideoInfo> {
+  const size = await reader.size();
+  const format = detectFormat(probe);
 
-    if (format === "mp4") {
-      try {
-        return parseData(probe, "mp4");
-      } catch (error) {
-        if (!(error instanceof MediaParseError)) throw error;
-        return await recoverMp4(reader, probe, size, error);
-      }
+  if (format === "mp4") {
+    try {
+      return parseData(probe, "mp4");
+    } catch (error) {
+      if (!(error instanceof MediaParseError)) throw error;
+      return await recoverMp4(reader, probe, size, error);
     }
-
-    if (format === "unknown")
-      return await parseUnidentified(reader, probe, size);
-
-    // WebM/MKV and AVI both carry their headers at the start.
-    return parseData(probe, format);
-  } finally {
-    await reader.close?.();
   }
+
+  if (format === "unknown") return await parseUnidentified(reader, probe, size);
+
+  // WebM/MKV and AVI both carry their headers at the start.
+  return parseData(probe, format);
 }
 
 async function readerFor(
@@ -242,12 +240,19 @@ async function readerFor(
   throw new MediaParseError("Unsupported source type");
 }
 
-export async function parseFile(
+/** Opens a source, reads its first bytes, and closes it once `use` is done. */
+export async function withProbe<T>(
   source: ResolvedSource,
-  options: Pick<GetVideoResolutionOptions, "signal" | "timeout" | "fetch">,
-): Promise<VideoInfo> {
+  options: FetchOptions,
+  use: (reader: RangeReader, probe: Uint8Array) => Promise<T>,
+): Promise<T> {
   try {
-    return await parseViaReader(await readerFor(source, options));
+    const reader = await readerFor(source, options);
+    try {
+      return await use(reader, await reader.read(0, PROBE_SIZE));
+    } finally {
+      await reader.close?.();
+    }
   } catch (error) {
     // Any of the library's own error types passes through with its class intact;
     // only foreign throws get wrapped.
@@ -257,4 +262,11 @@ export async function parseFile(
       { cause: error },
     );
   }
+}
+
+export async function parseFile(
+  source: ResolvedSource,
+  options: FetchOptions,
+): Promise<VideoInfo> {
+  return await withProbe(source, options, parseContainer);
 }

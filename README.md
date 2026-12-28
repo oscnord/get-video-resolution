@@ -90,14 +90,12 @@ const lowest = await getVideoResolution(
 );
 ```
 
-### URL content-type sniffing
+### URLs without an extension
 
-When a URL has no recognizable extension, enable `sniff` to send a HEAD request and detect the content type:
+The content decides what a source is, so a URL does not need an extension:
 
 ```typescript
-const info = await getVideoResolution("https://cdn.example.com/video/12345", {
-  sniff: true,
-});
+const info = await getVideoResolution("https://cdn.example.com/video/12345");
 ```
 
 ### Custom fetch with auth headers
@@ -277,29 +275,23 @@ interface SubtitleTrack {
 
 ```typescript
 interface GetVideoResolutionOptions {
-  timeout?: number;                  // milliseconds
+  timeout?: number;                  // milliseconds, for all requests together
   signal?: AbortSignal;              // manual abort
   fetch?: typeof globalThis.fetch;   // custom fetch implementation
   pick?: "highest" | "lowest" | "all"; // variant selection (default: "highest")
-  sniff?: boolean;                   // HEAD-request content-type detection
+  sniff?: boolean;                   // deprecated, has no effect
 }
 ```
 
 ### Auto-detection
 
-The input type is detected automatically by file extension:
+The input type is detected automatically:
 
-| Extension | Parser |
-| --------- | ------ |
-| `.m3u8` | HLS manifest parser |
-| `.mpd` | DASH manifest parser |
+| Source | Parser |
+| ------ | ------ |
+| Ends in `.m3u8`, or the content starts with `#EXTM3U` | HLS manifest parser |
+| Ends in `.mpd`, or the content is XML with an `<MPD>` element | DASH manifest parser |
 | Everything else | Built-in file parser (MP4, MOV, WebM, MKV, AVI) |
-
-When `sniff: true` and the URL has no recognized extension, a HEAD request inspects the `Content-Type`:
-
-- `application/vnd.apple.mpegurl` / `audio/mpegurl` → HLS
-- `application/dash+xml` → DASH
-- A generic type (`application/octet-stream`, `text/plain`, `text/xml`, or empty) triggers a small `Range: bytes=0-2047` GET that inspects the first bytes for `#EXTM3U`, `<MPD`, or `<?xml` before falling back to the file parser.
 
 ## Limitations
 

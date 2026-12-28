@@ -16,7 +16,13 @@ export async function parseDash(
   source: string,
   options: FetchOptions,
 ): Promise<VideoInfo[]> {
-  const content = await loadManifest(source, options);
+  return parseDashManifest(await loadManifest(source, options), source);
+}
+
+export function parseDashManifest(
+  content: string,
+  source?: string,
+): VideoInfo[] {
   const duration = extractMpdDuration(content);
 
   const periodMatch = /<Period\b[^>]*?>([\s\S]*?)<\/Period>/i.exec(content);

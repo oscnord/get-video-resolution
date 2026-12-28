@@ -26,6 +26,8 @@ export interface RangeReader {
   size(): Promise<number | undefined>;
   /** Bytes `[start, start + length)`, truncated at EOF. */
   read(start: number, length: number): Promise<Uint8Array>;
+  /** The source goes on past `size`, but the rest was discarded. */
+  isTruncated?: boolean;
   /** Releases any held handle. Only the disk backend needs one. */
   close?(): Promise<void>;
 }
@@ -200,11 +202,15 @@ export async function streamReader(
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let isTruncated = true;
 
   try {
     while (total < WINDOW_CAP) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        isTruncated = false;
+        break;
+      }
       chunks.push(value);
       total += value.length;
     }
@@ -212,5 +218,5 @@ export async function streamReader(
     await reader.cancel().catch(() => undefined);
   }
 
-  return bufferReader(concat(chunks, total));
+  return { ...bufferReader(concat(chunks, total)), isTruncated };
 }
