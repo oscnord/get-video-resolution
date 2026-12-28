@@ -11,6 +11,7 @@ export type {
   AudioTrack,
   GetVideoResolutionOptions,
   Resolution,
+  ResolvedVideoInfo,
   SubtitleTrack,
   VideoInfo,
   VideoSource,

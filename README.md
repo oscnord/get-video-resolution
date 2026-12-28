@@ -46,6 +46,8 @@ const info = await getVideoResolution("/path/to/video.mp4");
 // {
 //   width: 1920,
 //   height: 1080,
+//   displayWidth: 1920,       // after pixel aspect ratio and rotation
+//   displayHeight: 1080,
 //   duration: 120.5,
 //   codec: "avc1.640028",
 //   framerate: 29.97,
@@ -179,14 +181,14 @@ export default async function Page({ params }: { params: { id: string } }) {
 
 ### Display dimensions for rotated mobile video
 
-The library reports the *coded* `width`/`height` plus a separate `rotation`. A portrait iPhone clip stores `1920×1080` with `rotation: 90`. To get the dimensions you'll actually render:
+`width` and `height` are the *coded* size. A portrait iPhone clip stores `1920×1080` with `rotation: 90`. Use `displayWidth` and `displayHeight` for the size you'll actually render:
 
 ```typescript
-const info = await getVideoResolution(source);
-const isSideways = info.rotation === 90 || info.rotation === 270;
-const displayWidth = isSideways ? info.height : info.width;
-const displayHeight = isSideways ? info.width : info.height;
+const { displayWidth, displayHeight } = await getVideoResolution(source);
+// 1080 1920
 ```
+
+They also account for non-square pixels, so 1440×1080 anamorphic video reports 1920×1080.
 
 ### Detecting DRM-protected streams before playback
 
@@ -222,12 +224,12 @@ if (knownDuration === null) {
 function getVideoResolution(
   source: VideoSource,
   options: GetVideoResolutionOptions & { pick: "all" },
-): Promise<VideoInfo[]>;
+): Promise<ResolvedVideoInfo[]>;
 
 function getVideoResolution(
   source: VideoSource,
   options?: GetVideoResolutionOptions,
-): Promise<VideoInfo>;
+): Promise<ResolvedVideoInfo>;
 
 type VideoSource =
   | string           // file path, or an http(s) or file URL
@@ -238,14 +240,16 @@ type VideoSource =
   | ReadableStream;
 ```
 
-When `pick` is `"all"`, returns `VideoInfo[]`. Otherwise returns a single `VideoInfo`.
+When `pick` is `"all"`, returns an array. Otherwise returns a single object. `ResolvedVideoInfo` is a `VideoInfo` whose `displayWidth` and `displayHeight` are always set.
 
 ### `VideoInfo`
 
 ```typescript
 interface VideoInfo {
-  width: number;
+  width: number;          // coded size
   height: number;
+  displayWidth?: number;  // rendered size, after pixel aspect ratio and rotation
+  displayHeight?: number;
   duration?: number;      // seconds
   codec?: string;         // e.g. "avc1.640028", "hev1.1.6.L150.90"
   framerate?: number;     // frames per second
@@ -297,7 +301,7 @@ The input type is detected automatically:
 
 Deliberate scope boundaries, not bugs:
 
-- **`width` / `height` are coded dimensions.** `aspectRatio` is the *display* aspect ratio: MP4 `pasp`, Matroska `DisplayWidth`/`DisplayHeight`, and DASH `sar`/`par` are all applied, so 1440×1080 anamorphic reports `1440`, `1080`, and `"16:9"`. It is not adjusted for `rotation` — see [Display dimensions for rotated mobile video](#display-dimensions-for-rotated-mobile-video).
+- **`width` / `height` are coded dimensions.** `aspectRatio` is the *display* aspect ratio: MP4 `pasp`, Matroska `DisplayWidth`/`DisplayHeight`, and DASH `sar`/`par` are all applied, so 1440×1080 anamorphic reports `1440`, `1080`, and `"16:9"`. It is not adjusted for `rotation`; `displayWidth` and `displayHeight` are. HLS manifests only declare the display size, so that is what `width` and `height` hold for them.
 - **`hdr` requires an explicit signal.** MP4 `colr`, HLS `VIDEO-RANGE`, and the DASH CICP `TransferCharacteristics` descriptor are trusted; Dolby Vision codec strings (`dvhe.`/`dvh1.`) count on their own. A 10-bit profile alone (HEVC Main 10, AV1 High, VP9 profile 2) is **not** treated as HDR, because plenty of SDR content ships that way. An unsignalled HDR stream therefore reports `hdr: false`.
 - **`codec` is as specific as the container allows.** MP4, MOV and MKV store the full configuration, so the string can go straight to `MediaSource.isTypeSupported()`. AVI has only a FourCC, and many WebM files omit the VP9 profile and level, so those report a short form such as `"avc1"` or `"vp09"`.
 - **`framerate` is an average, not an instantaneous rate.** For MP4 it is the mean over every `stts` entry (total samples ÷ total duration), which is exact for CFR and an average for VFR. WebM/MKV uses `DefaultDuration`; AVI uses `dwRate`/`dwScale`. All are rounded to 3 decimals.
@@ -321,6 +325,7 @@ import {
   MediaParseError,
   type AudioTrack,
   type SubtitleTrack,
+  type ResolvedVideoInfo,
   type VideoInfo,
 } from "@oscnord/get-video-resolution";
 
