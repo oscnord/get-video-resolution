@@ -77,12 +77,7 @@ export interface SubtitleTrack {
  * is covered by `ArrayBufferView`.
  */
 export type VideoSource =
-  | string
-  | URL
-  | ArrayBuffer
-  | ArrayBufferView
-  | Blob
-  | ReadableStream;
+  string | URL | ArrayBuffer | ArrayBufferView | Blob | ReadableStream;
 
 /** Options accepted by `getVideoResolution`. */
 export interface GetVideoResolutionOptions {
