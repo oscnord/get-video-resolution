@@ -13,6 +13,7 @@ export type {
   Resolution,
   SubtitleTrack,
   VideoInfo,
+  VideoSource,
 } from "./types";
 export {
   getVideoResolution,

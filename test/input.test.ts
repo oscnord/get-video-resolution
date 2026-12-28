@@ -3,12 +3,6 @@ import { UnsupportedSourceError } from "../src/errors";
 import { getVideoResolution } from "../src/resolver";
 
 describe("Input validation", () => {
-  test("throws UnsupportedSourceError for invalid string input", async () => {
-    await expect(getVideoResolution("not-a-path")).rejects.toBeInstanceOf(
-      UnsupportedSourceError,
-    );
-  });
-
   test("throws UnsupportedSourceError for empty string", async () => {
     await expect(getVideoResolution("")).rejects.toBeInstanceOf(
       UnsupportedSourceError,

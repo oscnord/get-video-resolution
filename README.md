@@ -3,7 +3,7 @@
 [![CI](https://github.com/oscnord/get-video-resolution/actions/workflows/ci.yml/badge.svg)](https://github.com/oscnord/get-video-resolution/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@oscnord/get-video-resolution)](https://www.npmjs.com/package/@oscnord/get-video-resolution)
 
-Get resolution, codec, audio tracks, subtitles, bit depth, rotation, and more from any video source. Supports local files (MP4, MOV, WebM, MKV, AVI), HLS streams, DASH manifests, and binary input (Buffer/Blob).
+Get resolution, codec, audio tracks, subtitles, bit depth, rotation, and more from any video source. Supports local files (MP4, MOV, WebM, MKV, AVI), HLS streams, DASH manifests, and binary input (Buffer/ArrayBuffer/Blob).
 
 Zero dependencies. No native binaries. Browser-compatible for URL/Blob sources (see [Where it runs](#where-it-runs)).
 
@@ -132,7 +132,7 @@ const info = await getVideoResolution("https://example.com/video.mp4", {
 });
 ```
 
-### Buffer / Blob / ReadableStream input
+### Buffer / ArrayBuffer / Blob / ReadableStream input
 
 Pass binary data directly:
 
@@ -147,7 +147,8 @@ const info = await getVideoResolution(buffer);
 const blob = new Blob([buffer], { type: "video/mp4" });
 const fromBlob = await getVideoResolution(blob);
 
-// ReadableStream — e.g. from a fetch response or Node fs stream.
+// ReadableStream, e.g. from a fetch response. In Node, convert an fs stream
+// with Readable.toWeb(createReadStream(path)).
 // The library reads only the head/tail it needs (capped at 2 MB) and
 // cancels the rest, so streaming a multi-GB file is safe.
 const res = await fetch("https://example.com/big-video.mp4");
@@ -160,9 +161,9 @@ Anywhere with `fetch` — Node 18+, modern browsers, edge runtimes (Vercel Edge,
 
 | Source | Node | Browser | Edge |
 | --- | --- | --- | --- |
-| Local path (`/path/to/video.mp4`) | ✅ | ❌ | ❌ |
+| Local path or `file:` URL | ✅ | ❌ | ❌ |
 | `http(s)://` URL | ✅ | ✅ | ✅ |
-| `Buffer` / `Blob` / `ReadableStream` | ✅ | ✅ | ✅ |
+| `Buffer` / `ArrayBuffer` / `Blob` / `ReadableStream` | ✅ | ✅ | ✅ |
 
 In Next.js App Router, call it from a server component so the fetch happens server-side:
 
@@ -221,14 +222,22 @@ if (knownDuration === null) {
 
 ```typescript
 function getVideoResolution(
-  source: string | Buffer | Blob | ReadableStream,
+  source: VideoSource,
   options: GetVideoResolutionOptions & { pick: "all" },
 ): Promise<VideoInfo[]>;
 
 function getVideoResolution(
-  source: string | Buffer | Blob | ReadableStream,
+  source: VideoSource,
   options?: GetVideoResolutionOptions,
 ): Promise<VideoInfo>;
+
+type VideoSource =
+  | string           // file path, or an http(s) or file URL
+  | URL
+  | ArrayBuffer
+  | ArrayBufferView  // includes Buffer and Uint8Array
+  | Blob
+  | ReadableStream;
 ```
 
 When `pick` is `"all"`, returns `VideoInfo[]`. Otherwise returns a single `VideoInfo`.

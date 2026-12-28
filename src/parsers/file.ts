@@ -12,6 +12,8 @@ import {
   PROBE_SIZE,
   streamReader,
 } from "../utils/range-reader";
+import type { ResolvedSource } from "../utils/source";
+import { isHttpUrl } from "../utils/source";
 import { parseAVI } from "./avi";
 import { parseMP4 } from "./mp4";
 import { EBML_MAGIC, parseWebM } from "./webm";
@@ -226,14 +228,13 @@ async function parseViaReader(reader: RangeReader): Promise<VideoInfo> {
 }
 
 async function readerFor(
-  source: string | Buffer | Blob | ReadableStream,
+  source: ResolvedSource,
   options: FetchOptions,
 ): Promise<RangeReader> {
   if (typeof source === "string") {
-    if (source.startsWith("http://") || source.startsWith("https://")) {
-      return httpReader(source, options);
-    }
-    return await diskReader(source);
+    return isHttpUrl(source)
+      ? httpReader(source, options)
+      : await diskReader(source);
   }
   if (source instanceof Uint8Array) return bufferReader(source);
   if (source instanceof Blob) return blobReader(source);
@@ -242,7 +243,7 @@ async function readerFor(
 }
 
 export async function parseFile(
-  source: string | Buffer | Blob | ReadableStream,
+  source: ResolvedSource,
   options: Pick<GetVideoResolutionOptions, "signal" | "timeout" | "fetch">,
 ): Promise<VideoInfo> {
   try {

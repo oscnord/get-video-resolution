@@ -1,4 +1,5 @@
 import { ManifestParseError, NetworkError } from "../errors";
+import { isHttpUrl, toFsPath } from "./source";
 
 export interface FetchOptions {
   fetch?: typeof globalThis.fetch;
@@ -49,12 +50,11 @@ export async function loadManifest(
   source: string,
   options: FetchOptions,
 ): Promise<string> {
-  if (source.startsWith("http://") || source.startsWith("https://")) {
-    return fetchRemote(source, options);
-  }
+  if (isHttpUrl(source)) return fetchRemote(source, options);
+
   const { readFile } = await import("node:fs/promises");
   try {
-    return await readFile(source, "utf-8");
+    return await readFile(toFsPath(source), "utf-8");
   } catch (error) {
     throw new ManifestParseError(
       `Failed to read ${source}: ${(error as Error).message}`,
