@@ -428,12 +428,15 @@ const info = await getVideoResolution("/path/to/video.mp4");
 
 ## Development
 
-Requires [Bun](https://bun.sh).
+Requires [pnpm](https://pnpm.io) and [Bun](https://bun.sh) (test runner and bundler).
 
 ```bash
-bun install
-bun test
-bun run build
+pnpm install
+pnpm lint
+pnpm format:check
+pnpm typecheck
+pnpm test
+pnpm build
 ```
 
 ## License

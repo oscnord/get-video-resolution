@@ -265,8 +265,8 @@ describe("HEVC sequence header", () => {
     return "0".repeat(code.length - 1) + code;
   };
   const bytes = (bits: string) => {
-    const padded = bits.padEnd(Math.ceil(bits.length / 8) * 8, "0");
-    return padded.match(/.{8}/g)?.map((b) => Number.parseInt(b, 2)) ?? [];
+    const filled = bits.padEnd(Math.ceil(bits.length / 8) * 8, "0");
+    return filled.match(/.{8}/g)?.map((b) => Number.parseInt(b, 2)) ?? [];
   };
 
   test("a predicted reference set whose shift cancels a picture out", () => {

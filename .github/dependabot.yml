@@ -8,8 +8,8 @@ updates:
       actions:
         patterns: ["*"]
 
-  # devDependencies use caret ranges and bun.lock is not committed, so CI
-  # already floats minors. These PRs are for majors.
+  # "npm" is also the ecosystem name for pnpm. CI installs from the committed
+  # pnpm-lock.yaml, so devDependencies only move through these PRs.
   - package-ecosystem: npm
     directory: /
     schedule:
