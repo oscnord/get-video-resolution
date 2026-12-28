@@ -46,6 +46,18 @@ describe("codec strings and bit depth come from the codec configuration", () => 
   });
 });
 
+test("H.264 bit depth is read from the SPS when avcC leaves it out", async () => {
+  const data = await readFile(fixture("h264_10bit.mkv"));
+  const start = data.indexOf(Buffer.from([1, 0x6e, 0, 0x0c, 0xff, 0xe1]));
+  const spsLength = data.readUInt16BE(start + 6);
+  const ppsLength = data.readUInt16BE(start + 8 + spsLength + 1);
+  const avcC = data.subarray(start, start + 8 + spsLength + 3 + ppsLength);
+  expect(avcCodec("avc1", avcC)).toEqual({
+    codec: "avc1.6e000c",
+    bitDepth: 10,
+  });
+});
+
 test("an encrypted MP4 reports the original codecs and encrypted: true", async () => {
   const info = await parseFile(fixture("h264_cenc.mp4"), {});
   expect(info.codec).toBe("avc1.64000c");
