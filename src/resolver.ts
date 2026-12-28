@@ -1,12 +1,16 @@
-import { UnsupportedSourceError } from "./errors";
 import { parseDash } from "./parsers/dash";
 import { parseFile } from "./parsers/file";
 import { parseHls } from "./parsers/hls";
-import type { GetVideoResolutionOptions, VideoInfo } from "./types";
+import type {
+  GetVideoResolutionOptions,
+  VideoInfo,
+  VideoSource,
+} from "./types";
 import { buildSignal } from "./utils/fetch";
+import { isHttpUrl, resolveSource, withoutQuery } from "./utils/source";
 
 /**
- * Get the resolution of a video from a local file path, URL, or binary data.
+ * Get the resolution of a video from a file path, URL, or binary data.
  *
  * Automatically detects the input type:
  * - `.m3u8` -> HLS manifest parser
@@ -17,56 +21,40 @@ import { buildSignal } from "./utils/fetch";
  * is sent to detect the content type.
  */
 export async function getVideoResolution(
-  source: string | Buffer | Blob | ReadableStream,
+  source: VideoSource,
   options: GetVideoResolutionOptions & { pick: "all" },
 ): Promise<VideoInfo[]>;
 export async function getVideoResolution(
-  source: string | Buffer | Blob | ReadableStream,
+  source: VideoSource,
   options?: GetVideoResolutionOptions,
 ): Promise<VideoInfo>;
 export async function getVideoResolution(
-  source: string | Buffer | Blob | ReadableStream,
+  source: VideoSource,
   options: GetVideoResolutionOptions = {},
 ): Promise<VideoInfo | VideoInfo[]> {
+  const resolved = resolveSource(source);
+
   // Non-string input goes directly to file parser
-  if (typeof source !== "string") {
-    const info = await parseFile(source, options);
+  if (typeof resolved !== "string") {
+    const info = await parseFile(resolved, options);
     return options.pick === "all" ? [info] : info;
   }
 
-  validateSource(source);
-
-  const type = await detectType(source, options);
+  const type = await detectType(resolved, options);
 
   switch (type) {
     case "hls": {
-      const variants = await parseHls(source, options);
+      const variants = await parseHls(resolved, options);
       return pickVariants(variants, options.pick);
     }
     case "dash": {
-      const variants = await parseDash(source, options);
+      const variants = await parseDash(resolved, options);
       return pickVariants(variants, options.pick);
     }
     case "file": {
-      const info = await parseFile(source, options);
+      const info = await parseFile(resolved, options);
       return options.pick === "all" ? [info] : info;
     }
-  }
-}
-
-function validateSource(source: string): void {
-  if (!source) {
-    throw new UnsupportedSourceError("Source is required");
-  }
-
-  const isUrl = source.startsWith("http://") || source.startsWith("https://");
-  const isAbsolute = source.startsWith("/") || /^[A-Za-z]:[\\/]/.test(source);
-  const isRelative = source.startsWith("./") || source.startsWith("../");
-
-  if (!isUrl && !isAbsolute && !isRelative) {
-    throw new UnsupportedSourceError(
-      `Invalid source: "${source}". Expected an absolute path, relative path (./), or URL (http/https).`,
-    );
   }
 }
 
@@ -76,15 +64,12 @@ async function detectType(
   source: string,
   options: GetVideoResolutionOptions,
 ): Promise<InputType> {
-  const clean = source.split("?")[0].split("#")[0].toLowerCase();
+  const clean = withoutQuery(source).toLowerCase();
 
   if (clean.endsWith(".m3u8")) return "hls";
   if (clean.endsWith(".mpd")) return "dash";
 
-  if (
-    options.sniff &&
-    (source.startsWith("http://") || source.startsWith("https://"))
-  ) {
+  if (options.sniff && isHttpUrl(source)) {
     return await sniffContentType(source, options);
   }
 

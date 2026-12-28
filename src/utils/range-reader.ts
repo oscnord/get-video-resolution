@@ -1,6 +1,7 @@
 import { NetworkError } from "../errors";
 import type { FetchOptions } from "./fetch";
 import { buildSignal, request } from "./fetch";
+import { toFsPath } from "./source";
 
 /** Bytes taken from the start of a source to identify and parse its header. */
 export const PROBE_SIZE = 1024 * 1024;
@@ -56,7 +57,8 @@ export function blobReader(blob: Blob): RangeReader {
   };
 }
 
-export async function diskReader(path: string): Promise<RangeReader> {
+export async function diskReader(source: string): Promise<RangeReader> {
+  const path = toFsPath(source);
   const { open, stat } = await import("node:fs/promises");
   const [stats, handle] = await Promise.all([stat(path), open(path, "r")]);
   const total = stats.size;

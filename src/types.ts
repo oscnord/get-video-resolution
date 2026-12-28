@@ -72,6 +72,18 @@ export interface SubtitleTrack {
   codec?: string;
 }
 
+/**
+ * A file path, an http(s) or file URL, or the bytes themselves. Node's `Buffer`
+ * is covered by `ArrayBufferView`.
+ */
+export type VideoSource =
+  | string
+  | URL
+  | ArrayBuffer
+  | ArrayBufferView
+  | Blob
+  | ReadableStream;
+
 /** Options accepted by `getVideoResolution`. */
 export interface GetVideoResolutionOptions {
   /**
