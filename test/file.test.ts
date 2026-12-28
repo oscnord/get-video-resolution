@@ -363,6 +363,49 @@ describe("MP4 parser error handling", () => {
   });
 });
 
+describe("Matroska display size", () => {
+  const element = (id: number[], body: number[]) => [
+    ...id,
+    0x40 | (body.length >> 8),
+    body.length & 0xff,
+    ...body,
+  ];
+  const number = (id: number[], value: number) =>
+    element(id, [value >> 8, value & 0xff]);
+  const displayWidth = (value: number) => number([0x54, 0xb0], value);
+  const displayHeight = (value: number) => number([0x54, 0xba], value);
+  const displayUnit = (value: number) => number([0x54, 0xb2], value);
+  const cropBottom = (value: number) => number([0x54, 0xaa], value);
+
+  test.each([
+    ["a ratio", [displayWidth(16), displayHeight(9), displayUnit(3)], "16:9"],
+    ["width only: the height is the coded one", [displayWidth(960)], "2:1"],
+    [
+      "an unknown unit says nothing",
+      [displayWidth(1), displayHeight(1), displayUnit(4)],
+      undefined,
+    ],
+    [
+      "cropped edges are not a pixel aspect ratio",
+      [displayWidth(720), displayHeight(472), cropBottom(8)],
+      "3:2",
+    ],
+  ])("%s", (_name, fields, expected) => {
+    const video = [number([0xb0], 720), number([0xba], 480), ...fields].flat();
+    const track = [
+      ...element([0x83], [1]),
+      ...element([0x86], [...Buffer.from("V_VP8")]),
+      ...element([0xe0], video),
+    ];
+    const tracks = element([0x16, 0x54, 0xae, 0x6b], element([0xae], track));
+    const file = [
+      ...element([0x1a, 0x45, 0xdf, 0xa3], []),
+      ...element([0x18, 0x53, 0x80, 0x67], tracks),
+    ];
+    expect(parseWebM(new Uint8Array(file)).aspectRatio).toBe(expected);
+  });
+});
+
 describe("WebM parser error handling", () => {
   test("throws MediaParseError for invalid EBML data", () => {
     // EBML magic but corrupt after that
