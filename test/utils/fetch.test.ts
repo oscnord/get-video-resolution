@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { join } from "node:path";
-import { NetworkError } from "../../src/errors";
+import { ManifestParseError, NetworkError } from "../../src/errors";
 import { loadManifest } from "../../src/utils/fetch";
 
 const fixturesDir = join(import.meta.dir, "..", "fixtures");
@@ -9,6 +9,13 @@ describe("loadManifest", () => {
   test("reads a local file", async () => {
     const content = await loadManifest(join(fixturesDir, "master.m3u8"), {});
     expect(content).toContain("#EXTM3U");
+  });
+
+  test("a missing local file is a library error that keeps the cause", async () => {
+    const missing = join(fixturesDir, "missing.m3u8");
+    const error = await loadManifest(missing, {}).catch((e) => e);
+    expect(error).toBeInstanceOf(ManifestParseError);
+    expect(error.cause.code).toBe("ENOENT");
   });
 
   test("fetches a remote URL", async () => {

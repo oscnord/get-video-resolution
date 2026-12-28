@@ -343,7 +343,7 @@ try {
 | Error class | When |
 | --- | --- |
 | `NetworkError` | HTTP request failed, timed out, or was aborted. Covers a non-2xx response for any source, a file URL as much as a manifest |
-| `ManifestParseError` | HLS/DASH manifest could not be parsed or has no resolution |
+| `ManifestParseError` | HLS/DASH manifest could not be read or parsed, or has no resolution |
 | `UnsupportedSourceError` | Source string is not a valid path or URL |
 | `MediaParseError` | File could not be parsed or has no video track |
 

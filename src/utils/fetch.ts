@@ -1,4 +1,4 @@
-import { NetworkError } from "../errors";
+import { ManifestParseError, NetworkError } from "../errors";
 
 export interface FetchOptions {
   fetch?: typeof globalThis.fetch;
@@ -29,7 +29,14 @@ export async function loadManifest(
     return fetchRemote(source, options);
   }
   const { readFile } = await import("node:fs/promises");
-  return readFile(source, "utf-8");
+  try {
+    return await readFile(source, "utf-8");
+  } catch (error) {
+    throw new ManifestParseError(
+      `Failed to read ${source}: ${(error as Error).message}`,
+      { cause: error, context: { source } },
+    );
+  }
 }
 
 async function fetchRemote(
