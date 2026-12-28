@@ -9,11 +9,15 @@ import {
   readU64BE as readU64,
 } from "../utils/binary";
 import { isDefiniteHdrCodec, isHdrTransfer } from "../utils/hdr";
-
-interface CodecInfo {
-  codec: string;
-  bitDepth?: number;
-}
+import {
+  av1Codec,
+  avcCodec,
+  type CodecInfo,
+  dolbyVisionCodec,
+  hevcCodec,
+  mp4aCodec,
+  vp9Codec,
+} from "./codec-config";
 
 interface Box {
   type: string;
@@ -36,7 +40,10 @@ const CONTAINER_TYPES = new Set([
   "sinf",
   "schi",
   "udta",
+  "wave",
 ]);
+
+const ENCRYPTED_ENTRIES = new Set(["encv", "enca"]);
 
 function readBoxHeader(data: Uint8Array, offset: number): Box | null {
   if (offset + 8 > data.length) return null;
@@ -66,6 +73,8 @@ function* iterateBoxes(
   while (pos < end) {
     const box = readBoxHeader(data, pos);
     if (!box || box.size < 8) break;
+    // A box reaching past its parent would be walked again from every ancestor.
+    box.size = Math.min(box.size, end - pos);
     yield box;
     pos += box.size;
   }
@@ -128,7 +137,7 @@ function getTrackHandler(data: Uint8Array, trak: Box): string | null {
 function parseMdhd(
   data: Uint8Array,
   box: Box,
-): { timescale: number; duration: number; language?: string } | null {
+): { timescale: number; duration?: number; language?: string } | null {
   const start = box.offset + box.headerSize;
   if (start >= data.length) return null;
 
@@ -138,7 +147,7 @@ function parseMdhd(
     if (start + 22 > data.length) return null;
     return {
       timescale: readU32(data, start + 12),
-      duration: readU32(data, start + 16),
+      duration: declaredDuration(readU32(data, start + 16), 0xffffffff),
       language: decodePackedLanguage(data, start + 20),
     };
   }
@@ -146,9 +155,41 @@ function parseMdhd(
   if (start + 34 > data.length) return null;
   return {
     timescale: readU32(data, start + 20),
-    duration: readU64(data, start + 24),
+    duration: declaredDuration(
+      readU64(data, start + 24),
+      Number.MAX_SAFE_INTEGER, // what readU64 returns for all-ones
+    ),
     language: decodePackedLanguage(data, start + 32),
   };
+}
+
+/** Zero (fragmented files) and all-ones both mean the duration is not declared. */
+function declaredDuration(
+  duration: number,
+  unknown: number,
+): number | undefined {
+  return duration === 0 || duration === unknown ? undefined : duration;
+}
+
+/** Fragmented files may declare their length in `mehd`, in movie time. */
+function fragmentedDuration(
+  data: Uint8Array,
+  moovStart: number,
+  moovEnd: number,
+): number | undefined {
+  const mehd = findBoxRecursive(data, moovStart, moovEnd, "mehd");
+  const mvhd = findBox(data, moovStart, moovEnd, "mvhd");
+  // Up to the timescale, mvhd and mdhd share a layout.
+  const timescale = mvhd ? parseMdhd(data, mvhd)?.timescale : undefined;
+  if (!mehd || !timescale) return undefined;
+
+  const start = mehd.offset + mehd.headerSize;
+  const is64Bit = data[start] === 1;
+  if (mehd.size < mehd.headerSize + (is64Bit ? 12 : 8)) return undefined;
+  const duration = is64Bit
+    ? declaredDuration(readU64(data, start + 4), Number.MAX_SAFE_INTEGER)
+    : declaredDuration(readU32(data, start + 4), 0xffffffff);
+  return duration && duration / timescale;
 }
 
 function decodePackedLanguage(
@@ -280,99 +321,38 @@ function parseColr(data: Uint8Array, stsd: Box): boolean | null {
   return isHdrTransfer(readU16(data, colrData + 6));
 }
 
-function buildAvcCodecString(data: Uint8Array, box: Box): string {
-  const bodyStart = box.offset + box.headerSize;
-  if (bodyStart + 4 > data.length) return "avc1";
-
-  const profile = data[bodyStart + 1];
-  const constraints = data[bodyStart + 2];
-  const level = data[bodyStart + 3];
-
-  return `avc1.${hex(profile)}${hex(constraints)}${hex(level)}`;
+/** Dolby Vision with a compatible base layer keeps the plain HEVC entry name. */
+function hasDolbyVisionConfig(data: Uint8Array, stsd: Box): boolean {
+  const entry = firstSampleEntry(data, stsd);
+  if (!entry) return false;
+  const end = entry.offset + entry.size;
+  return ["dvcC", "dvvC"].some((type) =>
+    findBox(data, entry.offset + 86, end, type),
+  );
 }
 
-function reverseBits32(n: number): number {
-  let result = 0;
-  for (let i = 0; i < 32; i++) {
-    result = (result << 1) | (n & 1);
-    n >>>= 1;
-  }
-  return result >>> 0;
+const boxBody = (data: Uint8Array, box: Box): Uint8Array =>
+  data.subarray(box.offset + box.headerSize, box.offset + box.size);
+
+/** Encryption renames the sample entry and keeps the real format in `frma`. */
+function originalFormat(
+  data: Uint8Array,
+  entry: Box,
+  childrenStart: number,
+): string {
+  if (!ENCRYPTED_ENTRIES.has(entry.type)) return entry.type;
+  const end = entry.offset + entry.size;
+  const frma = findBoxRecursive(data, childrenStart, end, "frma");
+  return frma && frma.size >= 12
+    ? readFourCC(data, frma.offset + frma.headerSize)
+    : entry.type;
 }
 
-function buildHevcCodec(data: Uint8Array, box: Box): CodecInfo {
-  const bodyStart = box.offset + box.headerSize;
-  if (bodyStart + 13 > data.length) return { codec: "hvc1" };
-
-  const byte1 = data[bodyStart + 1];
-  const profileSpace = (byte1 >> 6) & 0x3;
-  const tierFlag = (byte1 >> 5) & 0x1;
-  const profileIdc = byte1 & 0x1f;
-
-  const profileCompat = readU32(data, bodyStart + 2);
-  const reversed = reverseBits32(profileCompat);
-
-  const levelIdc = data[bodyStart + 12];
-
-  const spaceChar =
-    profileSpace === 0 ? "" : String.fromCharCode(0x40 + profileSpace);
-  const tierChar = tierFlag ? "H" : "L";
-
-  let codec = `hvc1.${spaceChar}${profileIdc}.${reversed.toString(16).toUpperCase()}.${tierChar}${levelIdc}`;
-
-  const constraintBytes: number[] = [];
-  for (let i = 6; i < 12; i++) {
-    constraintBytes.push(data[bodyStart + i]);
-  }
-  while (
-    constraintBytes.length > 0 &&
-    constraintBytes[constraintBytes.length - 1] === 0
-  ) {
-    constraintBytes.pop();
-  }
-  for (const b of constraintBytes) {
-    codec += `.${b.toString(16).toUpperCase()}`;
-  }
-
-  // hvcC layout: bit_depth_luma_minus8 lives in the lower 3 bits of byte 17
-  // (bodyStart-relative) per ISO/IEC 14496-15. Fall back to profileIdc when
-  // the box is too short to carry the field.
-  let bitDepth: number;
-  if (bodyStart + 18 <= data.length) {
-    bitDepth = (data[bodyStart + 17] & 0x07) + 8;
-  } else {
-    bitDepth = profileIdc === 2 ? 10 : 8;
-  }
-
-  return { codec, bitDepth };
-}
-
-function buildAv1Codec(data: Uint8Array, box: Box): CodecInfo {
-  const bodyStart = box.offset + box.headerSize;
-  if (bodyStart + 4 > data.length) return { codec: "av01" };
-
-  const byte1 = data[bodyStart + 1];
-  const byte2 = data[bodyStart + 2];
-
-  const seqProfile = (byte1 >> 5) & 0x7;
-  const seqLevelIdx = byte1 & 0x1f;
-  const seqTier = (byte2 >> 7) & 0x1;
-  const highBitdepth = (byte2 >> 6) & 0x1;
-  const twelveBit = (byte2 >> 5) & 0x1;
-  const bitDepth = highBitdepth ? (twelveBit ? 12 : 10) : 8;
-
-  const tierChar = seqTier ? "H" : "M";
-  const levelStr = seqLevelIdx.toString().padStart(2, "0");
-  const bitDepthStr = bitDepth.toString().padStart(2, "0");
-
-  return {
-    codec: `av01.${seqProfile}.${levelStr}${tierChar}.${bitDepthStr}`,
-    bitDepth,
-  };
-}
-
-function hex(n: number): string {
-  return n.toString(16).padStart(2, "0");
+function isEncryptedTrak(data: Uint8Array, trak: Box): boolean {
+  const start = trak.offset + trak.headerSize;
+  const stsd = findBoxRecursive(data, start, trak.offset + trak.size, "stsd");
+  const entry = stsd ? firstSampleEntry(data, stsd) : null;
+  return entry !== null && ENCRYPTED_ENTRIES.has(entry.type);
 }
 
 function parseCodecInfo(data: Uint8Array, stsd: Box): CodecInfo {
@@ -381,32 +361,58 @@ function parseCodecInfo(data: Uint8Array, stsd: Box): CodecInfo {
 
   const childrenStart = entryBox.offset + 86;
   const childrenEnd = entryBox.offset + entryBox.size;
-  const fourcc = entryBox.type;
+  const fourcc = originalFormat(data, entryBox, childrenStart);
+  const config = (type: string): Uint8Array | undefined => {
+    const box = findBox(data, childrenStart, childrenEnd, type);
+    return box ? boxBody(data, box) : undefined;
+  };
 
-  if (fourcc === "avc1" || fourcc === "avc3") {
-    const avcC = findBox(data, childrenStart, childrenEnd, "avcC");
-    if (avcC) return { codec: buildAvcCodecString(data, avcC), bitDepth: 8 };
-    return { codec: fourcc, bitDepth: 8 };
+  switch (fourcc) {
+    case "avc1":
+    case "avc3":
+      return avcCodec(fourcc, config("avcC"));
+    case "hvc1":
+    case "hev1":
+      return hevcCodec(fourcc, config("hvcC"));
+    case "dvh1":
+    case "dvhe":
+      return dolbyVisionCodec(
+        fourcc,
+        config("dvcC") ?? config("dvvC"),
+        config("hvcC"),
+      );
+    case "av01":
+      return av1Codec(config("av1C"));
+    case "vp09":
+      return vp9Codec(config("vpcC"));
+    default:
+      return { codec: fourcc };
   }
+}
 
-  if (
-    fourcc === "hvc1" ||
-    fourcc === "hev1" ||
-    fourcc === "dvh1" ||
-    fourcc === "dvhe"
-  ) {
-    const hvcC = findBox(data, childrenStart, childrenEnd, "hvcC");
-    if (hvcC) return buildHevcCodec(data, hvcC);
-    return { codec: fourcc };
-  }
+// QuickTime versions 1 and 2 extend the sound entry before its child boxes.
+// Version 2 states its own size.
+function audioChildrenStart(
+  data: Uint8Array,
+  entry: Box,
+  version: number,
+): number {
+  if (version === 2) return entry.offset + readU32(data, entry.offset + 36);
+  return entry.offset + (version === 1 ? 52 : 36);
+}
 
-  if (fourcc === "av01") {
-    const av1C = findBox(data, childrenStart, childrenEnd, "av1C");
-    if (av1C) return buildAv1Codec(data, av1C);
-    return { codec: fourcc };
-  }
+function parseAudioCodec(
+  data: Uint8Array,
+  entry: Box,
+  version: number,
+): string {
+  const start = audioChildrenStart(data, entry, version);
+  const format = originalFormat(data, entry, start);
+  if (format !== "mp4a") return format;
 
-  return { codec: fourcc };
+  const end = entry.offset + entry.size;
+  const esds = findBoxRecursive(data, start, end, "esds");
+  return mp4aCodec(esds ? boxBody(data, esds) : undefined);
 }
 
 function parseAudioSampleEntry(
@@ -426,19 +432,23 @@ function parseAudioSampleEntry(
   // BE int. For QuickTime v2 that field is a sentinel (always 3), and the real
   // channel count is a 32-bit BE int at body+40 (= entry+48).
   if (entryBox.size < 18) return null;
-  const version = readU16(data, entryBox.offset + 16);
+  //
+  // An stsd of version 1 marks the ISO layout, where the entry's own version 1
+  // does not add the QuickTime fields.
+  const isoEntry = data[stsd.offset + stsd.headerSize] === 1;
+  const version = isoEntry ? 0 : readU16(data, entryBox.offset + 16);
 
   if (version === 2) {
     if (entryBox.size < 52) return null;
     return {
-      codec: entryBox.type,
+      codec: parseAudioCodec(data, entryBox, version),
       channels: readU32(data, entryBox.offset + 48),
     };
   }
 
   if (entryBox.size < 26) return null;
   return {
-    codec: entryBox.type,
+    codec: parseAudioCodec(data, entryBox, version),
     channels: readU16(data, entryBox.offset + 24),
   };
 }
@@ -490,17 +500,18 @@ export function parseMP4(data: Uint8Array): ParsedMetadata {
   const moovStart = moov.offset + moov.headerSize;
   const moovEnd = moov.offset + moov.size;
 
-  let videoTrak: Box | undefined;
+  const videoTraks: Box[] = [];
   const audioTraks: Box[] = [];
   const subtitleTraks: Box[] = [];
   for (const box of iterateBoxes(data, moovStart, moovEnd)) {
     if (box.type !== "trak") continue;
     const handler = getTrackHandler(data, box);
-    if (handler === "vide" && !videoTrak) videoTrak = box;
+    if (handler === "vide") videoTraks.push(box);
     else if (handler === "soun") audioTraks.push(box);
     else if (handler === "subt" || handler === "text" || handler === "sbtl")
       subtitleTraks.push(box);
   }
+  const [videoTrak] = videoTraks;
   if (!videoTrak) {
     throw new MediaParseError("No video track found in MP4 file", {
       context: { format: "mp4", reason: "no-video-track" },
@@ -513,9 +524,9 @@ export function parseMP4(data: Uint8Array): ParsedMetadata {
   const mdhd = findBoxRecursive(data, trakStart, trakEnd, "mdhd");
   const timing = mdhd ? parseMdhd(data, mdhd) : null;
   const duration =
-    timing && timing.timescale > 0
+    timing?.duration && timing.timescale > 0
       ? timing.duration / timing.timescale
-      : undefined;
+      : fragmentedDuration(data, moovStart, moovEnd);
 
   const stsd = findBoxRecursive(data, trakStart, trakEnd, "stsd");
   if (!stsd) {
@@ -545,13 +556,18 @@ export function parseMP4(data: Uint8Array): ParsedMetadata {
   // indicate HDR (Dolby Vision). Probable-but-ambiguous patterns like Main 10
   // are NOT used here, so SDR Main 10 sources don't get falsely flagged.
   const colrHdr = parseColr(data, stsd);
-  const hdr = colrHdr ?? isDefiniteHdrCodec(codec);
+  const hdr =
+    colrHdr || isDefiniteHdrCodec(codec) || hasDolbyVisionConfig(data, stsd);
 
   const tkhd = findBox(data, trakStart, trakEnd, "tkhd");
   const rotation = tkhd ? parseTkhdRotation(data, tkhd) : undefined;
 
   const audioTracks = audioTraks.map((t) => parseAudioTrak(data, t));
   const subtitleTracks = subtitleTraks.map((t) => parseSubtitleTrak(data, t));
+
+  const encrypted = [...videoTraks, ...audioTraks].some((t) =>
+    isEncryptedTrak(data, t),
+  );
 
   const pasp = parsePasp(data, stsd);
 
@@ -567,6 +583,7 @@ export function parseMP4(data: Uint8Array): ParsedMetadata {
     hdr,
     rotation,
     bitDepth,
+    encrypted: encrypted || undefined,
     audioTracks: audioTracks.length > 0 ? audioTracks : undefined,
     subtitleTracks: subtitleTracks.length > 0 ? subtitleTracks : undefined,
   };
