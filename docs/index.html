@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>get-video-resolution · playground</title>
-<meta name="description" content="Read resolution, codec, framerate, HDR, rotation and track lists from MP4, MOV, WebM, MKV, AVI, HLS and DASH. Runs in your browser, nothing is uploaded." />
+<meta name="description" content="Read resolution, codec, framerate, HDR, rotation and track lists from MP4, MOV, WebM, MKV, AVI, MPEG-TS, HLS and DASH. Runs in your browser, nothing is uploaded." />
 <meta name="theme-color" content="#f7f8fb" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#14161c" media="(prefers-color-scheme: dark)" />
 <meta property="og:title" content="get-video-resolution · playground" />
@@ -471,7 +471,7 @@ code { overflow-wrap: anywhere; }
       what a 4&nbsp;MB one does.
     </p>
     <p class="intro__meta label">
-      <span>Zero dependencies</span><span>MP4</span><span>MOV</span><span>WebM</span><span>MKV</span><span>AVI</span><span>HLS</span><span>DASH</span><span>MIT</span>
+      <span>Zero dependencies</span><span>MP4</span><span>MOV</span><span>WebM</span><span>MKV</span><span>AVI</span><span>MPEG-TS</span><span>HLS</span><span>DASH</span><span>MIT</span>
     </p>
     <p class="install">
       <code>npm i @oscnord/get-video-resolution</code>
@@ -485,7 +485,7 @@ code { overflow-wrap: anywhere; }
     <div class="panel">
       <label class="drop" id="drop">
         <input class="sr-only" type="file" id="file"
-               accept="video/*,.mkv,.avi" />
+               accept="video/*,.mkv,.avi,.ts,.m2ts,.mts" />
         <span class="drop__hd">Drop a video file</span>
         <span class="drop__sub">or click to choose</span>
         <span class="drop__priv">Parsed in this tab. Nothing is uploaded.</span>
