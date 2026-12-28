@@ -30,6 +30,22 @@ const PIXEL_WIDTH_ID = 0xb0;
 const PIXEL_HEIGHT_ID = 0xba;
 const DISPLAY_WIDTH_ID = 0x54b0;
 const DISPLAY_HEIGHT_ID = 0x54ba;
+const DISPLAY_UNIT_ID = 0x54b2;
+const CROP_BOTTOM_ID = 0x54aa;
+const CROP_TOP_ID = 0x54bb;
+const CROP_LEFT_ID = 0x54cc;
+const CROP_RIGHT_ID = 0x54dd;
+const VIDEO_NUMBER_IDS = new Set([
+  PIXEL_WIDTH_ID,
+  PIXEL_HEIGHT_ID,
+  DISPLAY_WIDTH_ID,
+  DISPLAY_HEIGHT_ID,
+  DISPLAY_UNIT_ID,
+  CROP_BOTTOM_ID,
+  CROP_TOP_ID,
+  CROP_LEFT_ID,
+  CROP_RIGHT_ID,
+]);
 const DEFAULT_DURATION_ID = 0x23e383;
 const LANGUAGE_ID = 0x22b59c;
 const AUDIO_ID = 0xe1;
@@ -303,11 +319,7 @@ function parseVideoElement(
   start: number,
   end: number,
 ): { width: number; height: number; aspectRatio?: string } {
-  let pixelWidth = 0;
-  let pixelHeight = 0;
-  let displayWidth = 0;
-  let displayHeight = 0;
-
+  const fields = new Map<number, number>();
   let pos = start;
   while (pos < end) {
     const id = readElementID(data, pos);
@@ -321,31 +333,48 @@ function parseVideoElement(
     const elementEnd = pos + size.value;
     if (elementEnd > end) break;
 
-    if (id.value === PIXEL_WIDTH_ID) {
-      pixelWidth = readUint(data, pos, size.value);
-    } else if (id.value === PIXEL_HEIGHT_ID) {
-      pixelHeight = readUint(data, pos, size.value);
-    } else if (id.value === DISPLAY_WIDTH_ID) {
-      displayWidth = readUint(data, pos, size.value);
-    } else if (id.value === DISPLAY_HEIGHT_ID) {
-      displayHeight = readUint(data, pos, size.value);
-    }
+    if (VIDEO_NUMBER_IDS.has(id.value))
+      fields.set(id.value, readUint(data, pos, size.value));
 
     pos = elementEnd;
   }
 
-  // DisplayWidth/DisplayHeight carry a DisplayUnit that may be pixels, cm,
-  // inches, or a bare ratio, so they are only trustworthy as a ratio.
-  const aspectRatio =
-    displayWidth > 0 && displayHeight > 0
-      ? getAspectRatio(displayWidth, displayHeight)
-      : undefined;
+  const field = (id: number) => fields.get(id) ?? 0;
+  const width = field(PIXEL_WIDTH_ID) || field(DISPLAY_WIDTH_ID);
+  const height = field(PIXEL_HEIGHT_ID) || field(DISPLAY_HEIGHT_ID);
+  return { width, height, aspectRatio: declaredRatio(field, width, height) };
+}
 
-  return {
-    width: pixelWidth > 0 ? pixelWidth : displayWidth,
-    height: pixelHeight > 0 ? pixelHeight : displayHeight,
-    aspectRatio,
-  };
+const UNIT_PIXELS = 0;
+const UNIT_UNKNOWN = 4;
+
+/**
+ * The display fields may be pixels, centimetres, inches or a bare ratio, so only
+ * their ratio is used. They describe the picture without its cropped edges; the
+ * result is for the whole coded picture.
+ */
+function declaredRatio(
+  field: (id: number) => number,
+  width: number,
+  height: number,
+): string | undefined {
+  const visibleWidth = width - field(CROP_LEFT_ID) - field(CROP_RIGHT_ID);
+  const visibleHeight = height - field(CROP_TOP_ID) - field(CROP_BOTTOM_ID);
+  const unit = field(DISPLAY_UNIT_ID);
+  const isDeclared =
+    unit !== UNIT_UNKNOWN &&
+    (field(DISPLAY_WIDTH_ID) > 0 || field(DISPLAY_HEIGHT_ID) > 0);
+  if (!isDeclared || visibleWidth <= 0 || visibleHeight <= 0) return undefined;
+
+  // An omitted axis defaults to the visible picture, but only in pixels.
+  const isPixels = unit === UNIT_PIXELS;
+  const displayWidth = field(DISPLAY_WIDTH_ID) || (isPixels ? visibleWidth : 0);
+  const displayHeight =
+    field(DISPLAY_HEIGHT_ID) || (isPixels ? visibleHeight : 0);
+  return getAspectRatio(
+    displayWidth * visibleHeight * width,
+    displayHeight * visibleWidth * height,
+  );
 }
 
 function parseAudioChannels(
