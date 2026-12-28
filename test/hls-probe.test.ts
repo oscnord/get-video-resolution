@@ -273,6 +273,7 @@ test("an encrypted fMP4 is reported when only its header says so", async () => {
 });
 
 describe("where a playlist can lead", () => {
+  const REFUSED = /cannot be opened from it/;
   const path = join(import.meta.dir, "fixtures", "h264_1080p.mp4");
 
   test.each([`file://${path}`, "ftp://cdn.example/0.ts", "data:video/mp2t,"])(
@@ -284,7 +285,7 @@ describe("where a playlist can lead", () => {
         getVideoResolution("https://cdn.example/i.m3u8", {
           fetch: fetch as any,
         }),
-      ).rejects.toBeInstanceOf(ManifestParseError);
+      ).rejects.toThrow(REFUSED);
       expect(urls(fetch)).toEqual(["https://cdn.example/i.m3u8"]);
     },
   );
@@ -319,7 +320,7 @@ describe("where a playlist can lead", () => {
         await writeFile(file, media(uri));
         for (const source of [file, Buffer.from(media(uri))]) {
           const result = getVideoResolution(source, { fetch: fetch as any });
-          await expect(result).rejects.toBeInstanceOf(ManifestParseError);
+          await expect(result).rejects.toThrow(REFUSED);
         }
       } finally {
         await rm(dir, { recursive: true });
