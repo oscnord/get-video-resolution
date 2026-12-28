@@ -171,6 +171,27 @@ function declaredDuration(
   return duration === 0 || duration === unknown ? undefined : duration;
 }
 
+/** Fragmented files may declare their length in `mehd`, in movie time. */
+function fragmentedDuration(
+  data: Uint8Array,
+  moovStart: number,
+  moovEnd: number,
+): number | undefined {
+  const mehd = findBoxRecursive(data, moovStart, moovEnd, "mehd");
+  const mvhd = findBox(data, moovStart, moovEnd, "mvhd");
+  // Up to the timescale, mvhd and mdhd share a layout.
+  const timescale = mvhd ? parseMdhd(data, mvhd)?.timescale : undefined;
+  if (!mehd || !timescale) return undefined;
+
+  const start = mehd.offset + mehd.headerSize;
+  const is64Bit = data[start] === 1;
+  if (mehd.size < mehd.headerSize + (is64Bit ? 12 : 8)) return undefined;
+  const duration = is64Bit
+    ? declaredDuration(readU64(data, start + 4), Number.MAX_SAFE_INTEGER)
+    : declaredDuration(readU32(data, start + 4), 0xffffffff);
+  return duration && duration / timescale;
+}
+
 function decodePackedLanguage(
   data: Uint8Array,
   offset: number,
@@ -300,6 +321,16 @@ function parseColr(data: Uint8Array, stsd: Box): boolean | null {
   return isHdrTransfer(readU16(data, colrData + 6));
 }
 
+/** Dolby Vision with a compatible base layer keeps the plain HEVC entry name. */
+function hasDolbyVisionConfig(data: Uint8Array, stsd: Box): boolean {
+  const entry = firstSampleEntry(data, stsd);
+  if (!entry) return false;
+  const end = entry.offset + entry.size;
+  return ["dvcC", "dvvC"].some((type) =>
+    findBox(data, entry.offset + 86, end, type),
+  );
+}
+
 const boxBody = (data: Uint8Array, box: Box): Uint8Array =>
   data.subarray(box.offset + box.headerSize, box.offset + box.size);
 
@@ -360,14 +391,22 @@ function parseCodecInfo(data: Uint8Array, stsd: Box): CodecInfo {
 }
 
 // QuickTime versions 1 and 2 extend the sound entry before its child boxes.
-const AUDIO_ENTRY_HEADER_SIZES = [36, 52, 72];
+// Version 2 states its own size.
+function audioChildrenStart(
+  data: Uint8Array,
+  entry: Box,
+  version: number,
+): number {
+  if (version === 2) return entry.offset + readU32(data, entry.offset + 36);
+  return entry.offset + (version === 1 ? 52 : 36);
+}
 
 function parseAudioCodec(
   data: Uint8Array,
   entry: Box,
   version: number,
 ): string {
-  const start = entry.offset + (AUDIO_ENTRY_HEADER_SIZES[version] ?? 36);
+  const start = audioChildrenStart(data, entry, version);
   const format = originalFormat(data, entry, start);
   if (format !== "mp4a") return format;
 
@@ -487,7 +526,7 @@ export function parseMP4(data: Uint8Array): ParsedMetadata {
   const duration =
     timing?.duration && timing.timescale > 0
       ? timing.duration / timing.timescale
-      : undefined;
+      : fragmentedDuration(data, moovStart, moovEnd);
 
   const stsd = findBoxRecursive(data, trakStart, trakEnd, "stsd");
   if (!stsd) {
@@ -517,7 +556,8 @@ export function parseMP4(data: Uint8Array): ParsedMetadata {
   // indicate HDR (Dolby Vision). Probable-but-ambiguous patterns like Main 10
   // are NOT used here, so SDR Main 10 sources don't get falsely flagged.
   const colrHdr = parseColr(data, stsd);
-  const hdr = colrHdr || isDefiniteHdrCodec(codec);
+  const hdr =
+    colrHdr || isDefiniteHdrCodec(codec) || hasDolbyVisionConfig(data, stsd);
 
   const tkhd = findBox(data, trakStart, trakEnd, "tkhd");
   const rotation = tkhd ? parseTkhdRotation(data, tkhd) : undefined;

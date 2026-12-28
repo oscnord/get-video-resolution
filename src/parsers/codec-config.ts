@@ -171,9 +171,22 @@ function vp9BitDepth(
 
 /** AudioSpecificConfig: the innermost `esds` payload and Matroska CodecPrivate. */
 export function aacCodec(config: Uint8Array): string {
+  return `mp4a.40.${audioObjectType(config)}`;
+}
+
+function audioObjectType(config: Uint8Array): number {
   const objectType = config[0] >> 3;
-  if (objectType !== 31) return `mp4a.40.${objectType}`;
-  return `mp4a.40.${32 + (((config[0] & 0x07) << 3) | (config[1] >> 5))}`;
+  if (objectType !== 31) return objectType;
+  return 32 + (((config[0] & 0x07) << 3) | (config[1] >> 5));
+}
+
+// Main, LC, SSR, LTP, SBR, Scalable, the error resilient variants, PS, ELD, USAC.
+const AAC_OBJECT_TYPES = new Set([
+  1, 2, 3, 4, 5, 6, 17, 19, 20, 23, 29, 39, 42,
+]);
+
+export function isAacConfig(config: Uint8Array): boolean {
+  return config.length >= 2 && AAC_OBJECT_TYPES.has(audioObjectType(config));
 }
 
 const ES_DESCRIPTOR = 0x03;

@@ -8,6 +8,7 @@ import {
   avcCodec,
   type CodecInfo,
   hevcCodec,
+  isAacConfig,
   vp9CodecFromFeatures,
 } from "./codec-config";
 
@@ -179,7 +180,8 @@ function describeAudioCodec(
   codecId: string,
   codecPrivate?: Uint8Array,
 ): string {
-  if (codecId.startsWith("A_AAC") && codecPrivate?.length)
+  // Only plain A_AAC defines CodecPrivate, and it may be stored compressed.
+  if (codecId === "A_AAC" && codecPrivate && isAacConfig(codecPrivate))
     return aacCodec(codecPrivate);
   return mapCodecId(codecId);
 }

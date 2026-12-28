@@ -121,6 +121,24 @@ test("Dolby Vision stays HDR when colr leaves the transfer unspecified", async (
   expect(info.hdr).toBe(true);
 });
 
+test("a Dolby Vision record on a plain HEVC entry counts as HDR", async () => {
+  const data = await readFile(fixture("hevc_hev1.mp4"));
+  data.write("dvvC", data.indexOf("btrt"), "latin1");
+  const info = await parseFile(data, {});
+  expect(info.codec).toBe("hev1.2.4.L60.90");
+  expect(info.hdr).toBe(true);
+});
+
+test("Matroska keeps the generic AAC name unless CodecPrivate is an AAC config", async () => {
+  const original = await readFile(fixture("h264_10bit.mkv"));
+  const config = original.lastIndexOf(Buffer.from([0x63, 0xa2])) + 3;
+
+  const compressed = Buffer.from(original);
+  compressed.set([0x78, 0x9c], config);
+  const info = await parseFile(compressed, {});
+  expect(info.audioTracks?.[0].codec).toBe("aac");
+});
+
 test("an ISO version 1 audio entry keeps its boxes where version 0 has them", async () => {
   const data = await readFile(fixture("h264_10bit.mp4"));
   data[data.lastIndexOf("stsd") + 4] = 1;
@@ -182,6 +200,19 @@ describe("only the all-ones value of its own width means an unknown duration", (
     const moov = box("moov", videoTrak("avc1", mdhd));
     expect(parseMP4(new Uint8Array(moov)).duration).toBe(duration);
   });
+});
+
+test("a fragmented file takes its duration from mehd, in the movie timescale", () => {
+  const mvhd = box("mvhd", [...new Array(12).fill(0), ...u32(1000), ...u32(0)]);
+  const mvex = box("mvex", box("mehd", [...u32(0), ...u32(60_000)]));
+  const mdhd = box("mdhd", [
+    ...new Array(12).fill(0),
+    ...u32(90_000),
+    ...u32(0),
+    ...u32(0),
+  ]);
+  const moov = box("moov", [...mvhd, ...videoTrak("avc1", mdhd), ...mvex]);
+  expect(parseMP4(new Uint8Array(moov)).duration).toBe(60);
 });
 
 test("boxes that claim to be larger than their parent are parsed in linear time", () => {
