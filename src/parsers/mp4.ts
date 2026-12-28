@@ -73,6 +73,8 @@ function* iterateBoxes(
   while (pos < end) {
     const box = readBoxHeader(data, pos);
     if (!box || box.size < 8) break;
+    // A box reaching past its parent would be walked again from every ancestor.
+    box.size = Math.min(box.size, end - pos);
     yield box;
     pos += box.size;
   }
@@ -135,7 +137,7 @@ function getTrackHandler(data: Uint8Array, trak: Box): string | null {
 function parseMdhd(
   data: Uint8Array,
   box: Box,
-): { timescale: number; duration: number; language?: string } | null {
+): { timescale: number; duration?: number; language?: string } | null {
   const start = box.offset + box.headerSize;
   if (start >= data.length) return null;
 
@@ -145,7 +147,7 @@ function parseMdhd(
     if (start + 22 > data.length) return null;
     return {
       timescale: readU32(data, start + 12),
-      duration: readU32(data, start + 16),
+      duration: declaredDuration(readU32(data, start + 16), 0xffffffff),
       language: decodePackedLanguage(data, start + 20),
     };
   }
@@ -153,21 +155,20 @@ function parseMdhd(
   if (start + 34 > data.length) return null;
   return {
     timescale: readU32(data, start + 20),
-    duration: readU64(data, start + 24),
+    duration: declaredDuration(
+      readU64(data, start + 24),
+      Number.MAX_SAFE_INTEGER, // what readU64 returns for all-ones
+    ),
     language: decodePackedLanguage(data, start + 32),
   };
 }
 
 /** Zero (fragmented files) and all-ones both mean the duration is not declared. */
-function durationInSeconds(timing: {
-  timescale: number;
-  duration: number;
-}): number | undefined {
-  const { timescale, duration } = timing;
-  if (timescale === 0 || duration === 0) return undefined;
-  if (duration === 0xffffffff || duration >= Number.MAX_SAFE_INTEGER)
-    return undefined;
-  return duration / timescale;
+function declaredDuration(
+  duration: number,
+  unknown: number,
+): number | undefined {
+  return duration === 0 || duration === unknown ? undefined : duration;
 }
 
 function decodePackedLanguage(
@@ -392,7 +393,11 @@ function parseAudioSampleEntry(
   // BE int. For QuickTime v2 that field is a sentinel (always 3), and the real
   // channel count is a 32-bit BE int at body+40 (= entry+48).
   if (entryBox.size < 18) return null;
-  const version = readU16(data, entryBox.offset + 16);
+  //
+  // An stsd of version 1 marks the ISO layout, where the entry's own version 1
+  // does not add the QuickTime fields.
+  const isoEntry = data[stsd.offset + stsd.headerSize] === 1;
+  const version = isoEntry ? 0 : readU16(data, entryBox.offset + 16);
 
   if (version === 2) {
     if (entryBox.size < 52) return null;
@@ -456,17 +461,18 @@ export function parseMP4(data: Uint8Array): ParsedMetadata {
   const moovStart = moov.offset + moov.headerSize;
   const moovEnd = moov.offset + moov.size;
 
-  let videoTrak: Box | undefined;
+  const videoTraks: Box[] = [];
   const audioTraks: Box[] = [];
   const subtitleTraks: Box[] = [];
   for (const box of iterateBoxes(data, moovStart, moovEnd)) {
     if (box.type !== "trak") continue;
     const handler = getTrackHandler(data, box);
-    if (handler === "vide" && !videoTrak) videoTrak = box;
+    if (handler === "vide") videoTraks.push(box);
     else if (handler === "soun") audioTraks.push(box);
     else if (handler === "subt" || handler === "text" || handler === "sbtl")
       subtitleTraks.push(box);
   }
+  const [videoTrak] = videoTraks;
   if (!videoTrak) {
     throw new MediaParseError("No video track found in MP4 file", {
       context: { format: "mp4", reason: "no-video-track" },
@@ -478,7 +484,10 @@ export function parseMP4(data: Uint8Array): ParsedMetadata {
 
   const mdhd = findBoxRecursive(data, trakStart, trakEnd, "mdhd");
   const timing = mdhd ? parseMdhd(data, mdhd) : null;
-  const duration = timing ? durationInSeconds(timing) : undefined;
+  const duration =
+    timing?.duration && timing.timescale > 0
+      ? timing.duration / timing.timescale
+      : undefined;
 
   const stsd = findBoxRecursive(data, trakStart, trakEnd, "stsd");
   if (!stsd) {
@@ -508,7 +517,7 @@ export function parseMP4(data: Uint8Array): ParsedMetadata {
   // indicate HDR (Dolby Vision). Probable-but-ambiguous patterns like Main 10
   // are NOT used here, so SDR Main 10 sources don't get falsely flagged.
   const colrHdr = parseColr(data, stsd);
-  const hdr = colrHdr ?? isDefiniteHdrCodec(codec);
+  const hdr = colrHdr || isDefiniteHdrCodec(codec);
 
   const tkhd = findBox(data, trakStart, trakEnd, "tkhd");
   const rotation = tkhd ? parseTkhdRotation(data, tkhd) : undefined;
@@ -516,7 +525,7 @@ export function parseMP4(data: Uint8Array): ParsedMetadata {
   const audioTracks = audioTraks.map((t) => parseAudioTrak(data, t));
   const subtitleTracks = subtitleTraks.map((t) => parseSubtitleTrak(data, t));
 
-  const encrypted = [videoTrak, ...audioTraks].some((t) =>
+  const encrypted = [...videoTraks, ...audioTraks].some((t) =>
     isEncryptedTrak(data, t),
   );
 

@@ -5,6 +5,9 @@ export interface CodecInfo {
   bitDepth?: number;
 }
 
+// Matroska muxers sometimes store a raw bitstream where the record belongs, so
+// each builder checks the leading bytes before trusting the rest.
+
 const hex = (n: number): string => n.toString(16).padStart(2, "0");
 const decimal = (n: number): string => n.toString().padStart(2, "0");
 
@@ -14,7 +17,7 @@ const HIGH_BIT_DEPTH_AVC_PROFILES = new Set([110, 122, 244, 44]);
 
 /** AVCDecoderConfigurationRecord: the MP4 `avcC` body and Matroska CodecPrivate. */
 export function avcCodec(fourcc: string, config?: Uint8Array): CodecInfo {
-  if (!config || config.length < 4) return { codec: fourcc };
+  if (!config || config.length < 4 || config[0] !== 1) return { codec: fourcc };
   return {
     codec: `${fourcc}.${hex(config[1])}${hex(config[2])}${hex(config[3])}`,
     bitDepth: avcBitDepth(config),
@@ -45,10 +48,11 @@ function skipParameterSets(
 
 /** HEVCDecoderConfigurationRecord: the MP4 `hvcC` body and Matroska CodecPrivate. */
 export function hevcCodec(fourcc: string, config?: Uint8Array): CodecInfo {
-  if (!config || config.length < 13) return { codec: fourcc };
+  const profileIdc = config ? config[1] & 0x1f : 0;
+  if (!config || config.length < 13 || profileIdc === 0)
+    return { codec: fourcc };
 
   const profileSpace = config[1] >> 6;
-  const profileIdc = config[1] & 0x1f;
   const spaceChar =
     profileSpace === 0 ? "" : String.fromCharCode(0x40 + profileSpace);
   const tierChar = config[1] & 0x20 ? "H" : "L";
@@ -97,9 +101,12 @@ export function dolbyVisionCodec(
   return { codec: `${fourcc}.${decimal(profile)}.${decimal(level)}`, bitDepth };
 }
 
+const AV1_MARKER_AND_VERSION = 0x81;
+
 /** AV1CodecConfigurationRecord: the MP4 `av1C` body and Matroska CodecPrivate. */
 export function av1Codec(config?: Uint8Array): CodecInfo {
-  if (!config || config.length < 4) return { codec: "av01" };
+  if (!config || config.length < 4 || config[0] !== AV1_MARKER_AND_VERSION)
+    return { codec: "av01" };
 
   const profile = config[1] >> 5;
   const level = config[1] & 0x1f;
@@ -131,23 +138,35 @@ export function vp9CodecFromFeatures(features?: Uint8Array): CodecInfo {
     pos += 2 + features[pos + 1];
   }
 
-  const profile = values.get(VP9_PROFILE);
-  const level = values.get(VP9_LEVEL);
-  // Profiles 0 and 1 are 8-bit only, so the depth may be left out.
-  const bitDepth = values.get(VP9_BIT_DEPTH) ?? ((profile ?? 2) < 2 ? 8 : 0);
-  if (profile === undefined || !level || !bitDepth) return { codec: "vp09" };
-  return vp9CodecInfo(profile, level, bitDepth);
+  return vp9CodecInfo(
+    values.get(VP9_PROFILE),
+    values.get(VP9_LEVEL),
+    values.get(VP9_BIT_DEPTH),
+  );
 }
 
 function vp9CodecInfo(
-  profile: number,
-  level: number,
-  bitDepth: number,
+  profile: number | undefined,
+  level: number | undefined,
+  declaredDepth: number | undefined,
 ): CodecInfo {
+  const bitDepth = vp9BitDepth(profile, declaredDepth);
+  if (profile === undefined || !level || !bitDepth)
+    return { codec: "vp09", bitDepth };
   return {
     codec: `vp09.${decimal(profile)}.${decimal(level)}.${decimal(bitDepth)}`,
     bitDepth,
   };
+}
+
+function vp9BitDepth(
+  profile: number | undefined,
+  declared: number | undefined,
+): number | undefined {
+  if (declared === 8 || declared === 10 || declared === 12) return declared;
+  // Profiles 0 and 1 are 8-bit only, so WebM may leave the depth out.
+  const impliesEightBit = declared === undefined && (profile ?? 2) < 2;
+  return impliesEightBit ? 8 : undefined;
 }
 
 /** AudioSpecificConfig: the innermost `esds` payload and Matroska CodecPrivate. */
@@ -182,17 +201,22 @@ export function mp4aCodec(esds?: Uint8Array): string {
     return `mp4a.${hex(objectType).toUpperCase()}`;
 
   const specific = readDescriptor(esds, decoder.start + 13);
-  if (specific.tag !== DECODER_SPECIFIC_INFO || specific.start >= esds.length)
+  const config = esds.subarray(specific.start, specific.end);
+  if (specific.tag !== DECODER_SPECIFIC_INFO || config.length === 0)
     return "mp4a.40";
-  return aacCodec(esds.subarray(specific.start));
+  return aacCodec(config);
 }
 
 function readDescriptor(
   data: Uint8Array,
   offset: number,
-): { tag: number; start: number } {
-  let start = offset + 1;
+): { tag: number; start: number; end: number } {
+  let pos = offset + 1;
+  let size = data[pos] & 0x7f;
   // The size is 1-4 bytes, with the top bit set on every byte but the last.
-  while (start < offset + 4 && data[start] & 0x80) start++;
-  return { tag: data[offset], start: start + 1 };
+  while (pos < offset + 4 && data[pos] & 0x80) {
+    pos++;
+    size = size * 128 + (data[pos] & 0x7f);
+  }
+  return { tag: data[offset], start: pos + 1, end: pos + 1 + size };
 }
