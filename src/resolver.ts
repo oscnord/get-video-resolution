@@ -3,9 +3,11 @@ import { parseHls } from "./parsers/hls";
 import { parseMedia } from "./parsers/media";
 import type {
   GetVideoResolutionOptions,
+  ResolvedVideoInfo,
   VideoInfo,
   VideoSource,
 } from "./types";
+import { withDisplaySize } from "./utils/display-size";
 import type { FetchOptions } from "./utils/fetch";
 import { buildSignal } from "./utils/fetch";
 import type { ResolvedSource } from "./utils/source";
@@ -20,21 +22,21 @@ import { isHttpUrl, resolveSource, withoutQuery } from "./utils/source";
 export async function getVideoResolution(
   source: VideoSource,
   options: GetVideoResolutionOptions & { pick: "all" },
-): Promise<VideoInfo[]>;
+): Promise<ResolvedVideoInfo[]>;
 export async function getVideoResolution(
   source: VideoSource,
   options?: GetVideoResolutionOptions,
-): Promise<VideoInfo>;
+): Promise<ResolvedVideoInfo>;
 export async function getVideoResolution(
   source: VideoSource,
   options: GetVideoResolutionOptions = {},
-): Promise<VideoInfo | VideoInfo[]> {
+): Promise<ResolvedVideoInfo | ResolvedVideoInfo[]> {
   const resolved = resolveSource(source);
   const variants = await readVariants(
     resolved,
     sharedSignal(resolved, options),
   );
-  return pickVariants(variants, options.pick);
+  return pickVariants(variants.map(withDisplaySize), options.pick);
 }
 
 /** One signal for every request, so `timeout` covers the whole call. */
@@ -69,9 +71,9 @@ function manifestFromExtension(source: string): ManifestType | undefined {
 }
 
 function pickVariants(
-  variants: VideoInfo[],
+  variants: ResolvedVideoInfo[],
   pick: GetVideoResolutionOptions["pick"],
-): VideoInfo | VideoInfo[] {
+): ResolvedVideoInfo | ResolvedVideoInfo[] {
   if (pick === "all") return variants;
   const wantHigher = pick !== "lowest";
   return variants.reduce((best, current) => {

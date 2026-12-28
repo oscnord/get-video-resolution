@@ -8,11 +8,14 @@ export interface Resolution {
 }
 
 /**
- * Metadata returned by `getVideoResolution`. All fields except `width` and
- * `height` are optional — they're populated when the source carries the
- * relevant information.
+ * Metadata about a video. `width` and `height` are the coded size. Optional
+ * fields are populated when the source carries the information.
  */
 export interface VideoInfo extends Resolution {
+  /** Width as rendered, after pixel aspect ratio and rotation. */
+  displayWidth?: number;
+  /** Height as rendered, after pixel aspect ratio and rotation. */
+  displayHeight?: number;
   /** Duration in seconds. */
   duration?: number;
   /** RFC 6381 codec string, e.g. `"avc1.640028"`, `"hvc1.1.6.L150.B0"`. */
@@ -35,6 +38,12 @@ export interface VideoInfo extends Resolution {
   audioTracks?: AudioTrack[];
   /** Subtitle tracks discovered in the source. */
   subtitleTracks?: SubtitleTrack[];
+}
+
+/** What `getVideoResolution` returns. The display size is always known. */
+export interface ResolvedVideoInfo extends VideoInfo {
+  displayWidth: number;
+  displayHeight: number;
 }
 
 /** Internal shape returned by file parsers, used to compose `VideoInfo`. */
