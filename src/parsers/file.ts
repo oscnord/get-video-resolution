@@ -16,13 +16,14 @@ import type { ResolvedSource } from "../utils/source";
 import { isHttpUrl } from "../utils/source";
 import { parseAVI } from "./avi";
 import { parseMP4 } from "./mp4";
+import { isTransportStream, parseTS } from "./ts";
 import { EBML_MAGIC, parseWebM } from "./webm";
 
 // Ceiling on the recovery reads below. A moov can legitimately reach tens of MB
 // on a long recording, but a corrupt box size must not be trusted to allocate.
 const MAX_RECOVERY_READ = 64 * 1024 * 1024;
 
-type Format = "mp4" | "webm" | "avi" | "unknown";
+type Format = "mp4" | "webm" | "avi" | "ts" | "unknown";
 
 function detectFormat(data: Uint8Array): Format {
   if (data.length < 4) return "unknown";
@@ -55,25 +56,30 @@ function detectFormat(data: Uint8Array): Format {
     iterations++;
   }
 
-  return "unknown";
+  return isTransportStream(data) ? "ts" : "unknown";
 }
 
 const PARSERS = {
   mp4: parseMP4,
   webm: parseWebM,
   avi: parseAVI,
+  ts: parseTS,
 } as const;
 
-function parseData(data: Uint8Array, format?: Format): VideoInfo {
+function parseData(
+  data: Uint8Array,
+  format?: Format,
+  tail?: Uint8Array,
+): VideoInfo {
   const fmt = format ?? detectFormat(data);
   const parser = fmt !== "unknown" ? PARSERS[fmt] : undefined;
   if (!parser) {
     throw new MediaParseError(
-      "Unrecognized file format. Supported formats: MP4, MOV, WebM, MKV, AVI.",
+      "Unrecognized file format. Supported formats: MP4, MOV, WebM, MKV, AVI, MPEG-TS.",
     );
   }
 
-  const result = parser(data);
+  const result = parser(data, tail);
   return {
     ...result,
     aspectRatio:
@@ -202,6 +208,30 @@ async function parseUnidentified(
   return parseData(probe);
 }
 
+// A recording can start several seconds before its first keyframe.
+const LATE_KEYFRAME_READ = PROBE_SIZE * 8;
+
+function isMissingSequenceHeader(error: unknown): boolean {
+  return (
+    error instanceof MediaParseError &&
+    error.context?.reason === "no-dimensions"
+  );
+}
+
+/** The end of the source, where a transport stream has its last timestamps. */
+async function readTail(
+  reader: RangeReader,
+  probe: Uint8Array,
+  size: number | undefined,
+): Promise<Uint8Array | undefined> {
+  if (size === undefined || reader.isTruncated) return undefined;
+  if (size <= probe.length) return probe;
+  const length = Math.min(PROBE_SIZE, size);
+  const tail = await reader.read(size - length, length);
+  // A server may send less than the range it was asked for.
+  return tail.length === length ? tail : undefined;
+}
+
 /** Parses the container a probe was taken from, reading more only if needed. */
 export async function parseContainer(
   reader: RangeReader,
@@ -216,6 +246,16 @@ export async function parseContainer(
     } catch (error) {
       if (!(error instanceof MediaParseError)) throw error;
       return await recoverMp4(reader, probe, size, error);
+    }
+  }
+
+  if (format === "ts") {
+    const tail = await readTail(reader, probe, size);
+    try {
+      return parseData(probe, "ts", tail);
+    } catch (error) {
+      if (!isMissingSequenceHeader(error)) throw error;
+      return parseData(await reader.read(0, LATE_KEYFRAME_READ), "ts", tail);
     }
   }
 

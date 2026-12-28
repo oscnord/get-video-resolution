@@ -10,6 +10,8 @@ export interface SequenceInfo {
   /** ITU-T H.273 transfer characteristics, when declared. */
   transfer?: number;
   framerate?: number;
+  /** False when `framerate` is only the clock that pictures are timed with. */
+  hasFixedRate?: boolean;
 }
 
 // Profiles whose SPS carries the chroma format, bit depth and scaling lists.
@@ -62,6 +64,7 @@ export function parseAvcSps(nal: Uint8Array): SequenceInfo | undefined {
     sampleAspectRatio: picture?.sampleAspectRatio,
     transfer: picture?.transfer,
     framerate: ticksPerSecond && ticksPerSecond / 2,
+    hasFixedRate: ticksPerSecond !== undefined && r.flag(),
   });
 }
 
@@ -187,4 +190,146 @@ function validate(r: BitReader, info: SequenceInfo): SequenceInfo | undefined {
   const isPlausible =
     !r.overrun && info.width > 0 && info.height > 0 && info.bitDepth <= 16;
   return isPlausible ? info : undefined;
+}
+
+/** HEVC sequence parameter set, from its NAL header (ITU-T H.265 7.3.2.2). */
+export function parseHevcSps(nal: Uint8Array): SequenceInfo | undefined {
+  const r = new BitReader(removeEmulationPrevention(nal.subarray(2)));
+  r.skip(4); // sps_video_parameter_set_id
+  const maxSubLayers = r.bits(3); // sps_max_sub_layers_minus1
+  r.skip(1); // sps_temporal_id_nesting_flag
+  skipProfileTierLevel(r, maxSubLayers);
+  r.unsignedGolomb(); // sps_seq_parameter_set_id
+
+  const chromaFormat = r.unsignedGolomb();
+  if (chromaFormat === CHROMA_444) r.skip(1); // separate_colour_plane_flag
+  const codedWidth = r.unsignedGolomb();
+  const codedHeight = r.unsignedGolomb();
+  const crop = readCropping(r, chromaFormat);
+  const bitDepth = r.unsignedGolomb() + 8;
+  r.unsignedGolomb(); // bit_depth_chroma_minus8
+
+  skipHevcCodingTools(r, maxSubLayers);
+  const picture = r.flag() ? readVuiPicture(r) : undefined;
+  if (picture) {
+    r.skip(3); // neutral_chroma, field_seq, frame_field_info flags
+    if (r.flag()) skipGolombs(r, 4); // default display window
+  }
+
+  return validate(r, {
+    width: codedWidth - crop.horizontal,
+    height: codedHeight - crop.vertical,
+    bitDepth,
+    sampleAspectRatio: picture?.sampleAspectRatio,
+    transfer: picture?.transfer,
+    framerate: picture && readTiming(r),
+  });
+}
+
+/**
+ * The 12 bytes from general_profile_space to general_level_idc. `hvcC` stores
+ * the same bytes after its version.
+ */
+export function hevcProfileTierLevel(nal: Uint8Array): Uint8Array {
+  return removeEmulationPrevention(nal.subarray(2)).subarray(1, 13);
+}
+
+function skipGolombs(r: BitReader, count: number): void {
+  for (let i = 0; i < count; i++) r.unsignedGolomb();
+}
+
+function skipProfileTierLevel(r: BitReader, maxSubLayers: number): void {
+  r.skip(96); // general profile, tier and level
+  const present: Array<[boolean, boolean]> = [];
+  for (let i = 0; i < maxSubLayers; i++) present.push([r.flag(), r.flag()]);
+  if (maxSubLayers > 0) r.skip((8 - maxSubLayers) * 2); // reserved_zero_2bits
+  for (const [hasProfile, hasLevel] of present)
+    r.skip((hasProfile ? 88 : 0) + (hasLevel ? 8 : 0));
+}
+
+/** Everything between the bit depth and the VUI. None of it describes the picture. */
+function skipHevcCodingTools(r: BitReader, maxSubLayers: number): void {
+  const pictureOrderBits = r.unsignedGolomb() + 4;
+  const orderedLayers = r.flag() ? maxSubLayers + 1 : 1;
+  skipGolombs(r, orderedLayers * 3);
+  skipGolombs(r, 6); // block sizes and transform hierarchy
+  if (r.flag() && r.flag()) skipHevcScalingLists(r);
+  r.skip(2); // amp_enabled_flag, sample_adaptive_offset_enabled_flag
+  if (r.flag()) {
+    r.skip(8); // pcm bit depths
+    skipGolombs(r, 2);
+    r.skip(1); // pcm_loop_filter_disabled_flag
+  }
+  skipShortTermReferenceSets(r);
+  if (r.flag()) {
+    const longTermPictures = r.unsignedGolomb();
+    if (longTermPictures <= 32)
+      r.skip(longTermPictures * (pictureOrderBits + 1));
+  }
+  r.skip(2); // temporal_mvp, strong_intra_smoothing flags
+}
+
+function skipHevcScalingLists(r: BitReader): void {
+  for (let size = 0; size < 4; size++) {
+    const matrices = size === 3 ? 2 : 6;
+    for (let matrix = 0; matrix < matrices; matrix++)
+      skipHevcScalingList(r, size);
+  }
+}
+
+function skipHevcScalingList(r: BitReader, size: number): void {
+  const isExplicit = r.flag();
+  if (!isExplicit) {
+    r.unsignedGolomb(); // scaling_list_pred_matrix_id_delta
+    return;
+  }
+  if (size > 1) r.signedGolomb(); // scaling_list_dc_coef_minus8
+  skipGolombs(r, Math.min(64, 16 << (size * 2)));
+}
+
+// The specification allows 64 sets of at most 16 pictures.
+const MAX_REFERENCE_SETS = 64;
+const MAX_REFERENCE_PICTURES = 16;
+
+function skipShortTermReferenceSets(r: BitReader): void {
+  const sets = Math.min(r.unsignedGolomb(), MAX_REFERENCE_SETS);
+  let deltas: number[] = [];
+  for (let i = 0; i < sets && !r.overrun; i++) {
+    const isPredicted = i > 0 && r.flag();
+    deltas = isPredicted
+      ? readPredictedReferenceSet(r, deltas)
+      : readExplicitReferenceSet(r);
+  }
+}
+
+/** Distances to the reference pictures: earlier ones first, nearest first. */
+function readExplicitReferenceSet(r: BitReader): number[] {
+  const earlier = r.unsignedGolomb();
+  const later = r.unsignedGolomb();
+  return [...readDistances(r, earlier, -1), ...readDistances(r, later, 1)];
+}
+
+function readDistances(r: BitReader, count: number, sign: number): number[] {
+  const distances: number[] = [];
+  let distance = 0;
+  for (let i = 0; i < Math.min(count, MAX_REFERENCE_PICTURES); i++) {
+    distance += sign * (r.unsignedGolomb() + 1);
+    r.skip(1); // used_by_curr_pic_flag
+    distances.push(distance);
+  }
+  return distances;
+}
+
+/** Shifts the previous set, keeping the pictures that are flagged. */
+function readPredictedReferenceSet(r: BitReader, previous: number[]): number[] {
+  const sign = r.flag() ? -1 : 1;
+  const shift = sign * (r.unsignedGolomb() + 1);
+  const shifted = [...previous, 0].flatMap((distance) => {
+    const isKept = r.flag() || r.flag(); // used_by_curr_pic, use_delta flags
+    return isKept ? [distance + shift] : [];
+  });
+  return [
+    ...shifted.filter((d) => d < 0).sort((a, b) => b - a),
+    ...shifted.filter((d) => d > 0).sort((a, b) => a - b),
+  ];
 }

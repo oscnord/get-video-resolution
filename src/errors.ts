@@ -5,7 +5,7 @@
 export interface VideoResolutionErrorContext {
   /** The source URL or path being processed when the error occurred. */
   source?: string;
-  /** Detected/assumed format: "mp4", "webm", "avi", "hls", "dash". */
+  /** Detected/assumed format: "mp4", "webm", "avi", "ts", "hls", "dash". */
   format?: string;
   /** Byte offset into the source when a parser ran into trouble. */
   byteOffset?: number;
