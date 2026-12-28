@@ -184,7 +184,7 @@ describe("MP4 with audio", () => {
   test("extracts audio tracks", async () => {
     const result = await parseFile(fixtures("h264_1080p_audio.mp4"), {});
     expect(result.audioTracks).toHaveLength(1);
-    expect(result.audioTracks![0].codec).toBe("mp4a");
+    expect(result.audioTracks![0].codec).toBe("mp4a.40.2");
     expect(result.audioTracks![0].language).toBe("eng");
     expect(result.audioTracks![0].channels).toBe(2);
   });
@@ -218,7 +218,7 @@ describe("MKV H.264 1080p", () => {
 
   test("parses codec", async () => {
     const result = await parseFile(fixtures("mkv_h264_1080p.mkv"), {});
-    expect(result.codec).toBe("avc1");
+    expect(result.codec).toBe("avc1.640028");
   });
 
   test("parses framerate", async () => {

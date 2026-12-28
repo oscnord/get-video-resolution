@@ -54,7 +54,7 @@ const info = await getVideoResolution("/path/to/video.mp4");
 //   hdr: false,
 //   rotation: 0,              // degrees (0, 90, 180, 270)
 //   bitDepth: 8,              // 8, 10, or 12
-//   encrypted: undefined,     // true when DRM detected (HLS/DASH)
+//   encrypted: undefined,     // true when DRM detected (HLS/DASH/MP4)
 //   audioTracks: [
 //     { codec: "mp4a.40.2", language: "en", channels: 2 }
 //   ],
@@ -191,7 +191,7 @@ const displayHeight = isSideways ? info.width : info.height;
 
 ### Detecting DRM-protected streams before playback
 
-HLS/DASH variants populate `encrypted: true` when the manifest carries `#EXT-X-KEY` or `<ContentProtection>`. The library can read the manifest but can't decrypt segments — branch early:
+HLS/DASH variants populate `encrypted: true` when the manifest carries `#EXT-X-KEY` or `<ContentProtection>`, and MP4 files when a track is encrypted. The library reads the metadata but can't decrypt the media — branch early:
 
 ```typescript
 const info = await getVideoResolution("https://example.com/master.m3u8");
@@ -240,14 +240,14 @@ interface VideoInfo {
   width: number;
   height: number;
   duration?: number;      // seconds
-  codec?: string;         // e.g. "avc1.640028", "hev1.1.6.L150"
+  codec?: string;         // e.g. "avc1.640028", "hev1.1.6.L150.90"
   framerate?: number;     // frames per second
   bitrate?: number;       // bits per second (HLS/DASH only)
   aspectRatio?: string;   // display AR, e.g. "16:9", "4:3"
   hdr?: boolean;          // HLG, HDR10, or Dolby Vision (needs an explicit signal)
   rotation?: number;      // degrees (0, 90, 180, 270)
   bitDepth?: number;      // 8, 10, or 12
-  encrypted?: boolean;    // DRM detected (HLS/DASH only)
+  encrypted?: boolean;    // DRM detected (HLS, DASH and MP4)
   audioTracks?: AudioTrack[];
   subtitleTracks?: SubtitleTrack[];
 }
@@ -298,6 +298,7 @@ Deliberate scope boundaries, not bugs:
 
 - **`width` / `height` are coded dimensions.** `aspectRatio` is the *display* aspect ratio: MP4 `pasp`, Matroska `DisplayWidth`/`DisplayHeight`, and DASH `sar`/`par` are all applied, so 1440×1080 anamorphic reports `1440`, `1080`, and `"16:9"`. It is not adjusted for `rotation` — see [Display dimensions for rotated mobile video](#display-dimensions-for-rotated-mobile-video).
 - **`hdr` requires an explicit signal.** MP4 `colr`, HLS `VIDEO-RANGE`, and the DASH CICP `TransferCharacteristics` descriptor are trusted; Dolby Vision codec strings (`dvhe.`/`dvh1.`) count on their own. A 10-bit profile alone (HEVC Main 10, AV1 High, VP9 profile 2) is **not** treated as HDR, because plenty of SDR content ships that way. An unsignalled HDR stream therefore reports `hdr: false`.
+- **`codec` is as specific as the container allows.** MP4, MOV and MKV store the full configuration, so the string can go straight to `MediaSource.isTypeSupported()`. AVI has only a FourCC, and many WebM files omit the VP9 profile and level, so those report a short form such as `"avc1"` or `"vp09"`.
 - **`framerate` is an average, not an instantaneous rate.** For MP4 it is the mean over every `stts` entry (total samples ÷ total duration), which is exact for CFR and an average for VFR. WebM/MKV uses `DefaultDuration`; AVI uses `dwRate`/`dwScale`. All are rounded to 3 decimals.
 - **Only the first sample entry in an `stsd` box is read.** Tracks that change codec or dimensions mid-stream (multi-entry `stsd`) report the first entry only. This is rare outside of legacy QuickTime edits.
 - **The first video track wins.** Files with multiple video tracks (e.g. a thumbnail track) report the first one tagged with the `vide` handler.

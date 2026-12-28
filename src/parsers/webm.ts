@@ -2,6 +2,14 @@ import { MediaParseError } from "../errors";
 import type { AudioTrack, ParsedMetadata, SubtitleTrack } from "../types";
 import { getAspectRatio } from "../utils/aspect-ratio";
 import { isDefiniteHdrCodec } from "../utils/hdr";
+import {
+  aacCodec,
+  av1Codec,
+  avcCodec,
+  type CodecInfo,
+  hevcCodec,
+  vp9CodecFromFeatures,
+} from "./codec-config";
 
 const MAX_VINT_SIZE = 6; // 6 bytes = 2^48-1, safely within Number.MAX_SAFE_INTEGER
 
@@ -15,6 +23,7 @@ const TRACKS_ID = 0x1654ae6b;
 const TRACK_ENTRY_ID = 0xae;
 const TRACK_TYPE_ID = 0x83;
 const CODEC_ID_ID = 0x86;
+const CODEC_PRIVATE_ID = 0x63a2;
 const VIDEO_ID = 0xe0;
 const PIXEL_WIDTH_ID = 0xb0;
 const PIXEL_HEIGHT_ID = 0xba;
@@ -146,16 +155,47 @@ function mapCodecId(codecId: string): string {
   return CODEC_MAP[codecId] ?? codecId;
 }
 
+function describeVideoCodec(
+  codecId: string,
+  codecPrivate?: Uint8Array,
+): CodecInfo {
+  switch (codecId) {
+    case "V_MPEG4/ISO/AVC":
+      return avcCodec("avc1", codecPrivate);
+    case "V_MPEGH/ISO/HEVC":
+      return hevcCodec("hvc1", codecPrivate);
+    case "V_AV1":
+      return av1Codec(codecPrivate);
+    case "V_VP9":
+      return vp9CodecFromFeatures(codecPrivate);
+    default: {
+      const codec = mapCodecId(codecId);
+      return { codec, bitDepth: inferBitDepth(codec) };
+    }
+  }
+}
+
+function describeAudioCodec(
+  codecId: string,
+  codecPrivate?: Uint8Array,
+): string {
+  if (codecId.startsWith("A_AAC") && codecPrivate?.length)
+    return aacCodec(codecPrivate);
+  return mapCodecId(codecId);
+}
+
 interface VideoTrackInfo {
   width: number;
   height: number;
   aspectRatio?: string;
   codecId?: string;
+  codecPrivate?: Uint8Array;
   defaultDuration?: number;
 }
 
 interface AudioTrackInfo {
   codecId?: string;
+  codecPrivate?: Uint8Array;
   language?: string;
   channels?: number;
 }
@@ -178,6 +218,7 @@ function parseTrackEntry(
 ): ParsedTrack {
   let trackType: number | null = null;
   let codecId: string | undefined;
+  let codecPrivate: Uint8Array | undefined;
   let defaultDuration: number | undefined;
   let language: string | undefined;
   let width = 0;
@@ -205,6 +246,9 @@ function parseTrackEntry(
       case CODEC_ID_ID:
         codecId = readString(data, pos, size.value);
         break;
+      case CODEC_PRIVATE_ID:
+        codecPrivate = data.subarray(pos, elementEnd);
+        break;
       case DEFAULT_DURATION_ID:
         defaultDuration = readUint(data, pos, size.value);
         break;
@@ -229,11 +273,21 @@ function parseTrackEntry(
   if (trackType === 1 && width > 0 && height > 0) {
     return {
       type: "video",
-      info: { width, height, aspectRatio, codecId, defaultDuration },
+      info: {
+        width,
+        height,
+        aspectRatio,
+        codecId,
+        codecPrivate,
+        defaultDuration,
+      },
     };
   }
   if (trackType === 2) {
-    return { type: "audio", info: { codecId, language, channels } };
+    return {
+      type: "audio",
+      info: { codecId, codecPrivate, language, channels },
+    };
   }
   // Matroska TrackType 0x11 = subtitle
   if (trackType === 0x11) {
@@ -457,7 +511,9 @@ export function parseWebM(data: Uint8Array): ParsedMetadata {
     });
   }
 
-  const codec = videoTrack.codecId ? mapCodecId(videoTrack.codecId) : undefined;
+  const { codec, bitDepth }: Partial<CodecInfo> = videoTrack.codecId
+    ? describeVideoCodec(videoTrack.codecId, videoTrack.codecPrivate)
+    : {};
   const framerate = videoTrack.defaultDuration
     ? Math.round((1e9 / videoTrack.defaultDuration) * 1000) / 1000
     : undefined;
@@ -467,7 +523,9 @@ export function parseWebM(data: Uint8Array): ParsedMetadata {
       : undefined;
 
   const mappedAudio: AudioTrack[] = audioTracks.map((t) => ({
-    codec: t.codecId ? mapCodecId(t.codecId) : undefined,
+    codec: t.codecId
+      ? describeAudioCodec(t.codecId, t.codecPrivate)
+      : undefined,
     language: t.language && t.language !== "und" ? t.language : undefined,
     channels: t.channels,
   }));
@@ -484,7 +542,7 @@ export function parseWebM(data: Uint8Array): ParsedMetadata {
     codec,
     framerate,
     hdr: isDefiniteHdrCodec(codec),
-    bitDepth: inferBitDepth(codec),
+    bitDepth,
     audioTracks: mappedAudio.length > 0 ? mappedAudio : undefined,
     subtitleTracks: mappedSubtitles.length > 0 ? mappedSubtitles : undefined,
   };

@@ -4,8 +4,8 @@
 // from them flags SDR sources. Every parser prefers an explicit transfer
 // characteristic (MP4 `colr`, HLS VIDEO-RANGE, DASH CICP) and falls back here.
 const HDR_DEFINITE_PATTERNS = [
-  /^dvhe\./i, // Dolby Vision
-  /^dvh1\./i, // Dolby Vision
+  /^dvhe\b/i, // Dolby Vision
+  /^dvh1\b/i, // Dolby Vision
 ];
 
 export function isDefiniteHdrCodec(codec: string | undefined): boolean {

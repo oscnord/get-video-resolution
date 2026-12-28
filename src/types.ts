@@ -29,7 +29,7 @@ export interface VideoInfo extends Resolution {
   rotation?: number;
   /** Color depth: 8, 10, or 12. Best-effort for HEVC. */
   bitDepth?: number;
-  /** True when DRM/encryption is detected (HLS/DASH only). */
+  /** True when DRM/encryption is detected (HLS, DASH and MP4). */
   encrypted?: boolean;
   /** Audio tracks discovered in the source. */
   audioTracks?: AudioTrack[];
@@ -49,6 +49,7 @@ export interface ParsedMetadata {
   hdr: boolean;
   rotation?: number;
   bitDepth?: number;
+  encrypted?: boolean;
   audioTracks?: AudioTrack[];
   subtitleTracks?: SubtitleTrack[];
 }
