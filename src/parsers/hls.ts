@@ -1,8 +1,10 @@
-import { ManifestParseError } from "../errors";
-import type { AudioTrack, SubtitleTrack, VideoInfo } from "../types";
+import type {
+  AudioTrack,
+  Resolution,
+  SubtitleTrack,
+  VideoInfo,
+} from "../types";
 import { getAspectRatio } from "../utils/aspect-ratio";
-import type { FetchOptions } from "../utils/fetch";
-import { loadManifest } from "../utils/fetch";
 import { isDefiniteHdrCodec } from "../utils/hdr";
 import {
   normalizeLanguage,
@@ -18,27 +20,27 @@ import {
   splitCodecs,
 } from "./hls-helpers";
 
-export async function parseHls(
-  source: string,
-  options: FetchOptions,
-): Promise<VideoInfo[]> {
-  return parseHlsManifest(await loadManifest(source, options), source);
+const STREAM_INF = "#EXT-X-STREAM-INF:";
+
+/** A variant as the master playlist declares it. */
+export interface RawVariant {
+  uri: string;
+  width?: number;
+  height?: number;
+  bandwidth?: number;
+  codecs?: string;
+  frameRate?: number;
+  videoRange?: boolean;
 }
 
-export function parseHlsManifest(
+type SizedVariant = RawVariant & Resolution;
+
+export function describeVariants(
   content: string,
-  source?: string,
+  rawVariants: SizedVariant[],
 ): VideoInfo[] {
-  const rawVariants = extractRawVariants(content);
-
-  if (rawVariants.length === 0) {
-    throw new ManifestParseError("No RESOLUTION found in HLS manifest", {
-      context: { format: "hls", source },
-    });
-  }
-
   const allCodecs = rawVariants.flatMap((v) => splitCodecs(v.codecs));
-  const encrypted = detectEncryption(content) ? true : undefined;
+  const encrypted = isEncrypted(content) ? true : undefined;
   let audioTracks = extractAudioTracks(content);
   const subtitleTracks = extractSubtitleTracks(
     content,
@@ -79,24 +81,15 @@ export function parseHlsManifest(
   });
 }
 
-interface RawVariant {
-  width: number;
-  height: number;
-  bandwidth?: number;
-  codecs?: string;
-  frameRate?: number;
-  videoRange?: boolean;
-}
-
-function extractRawVariants(content: string): RawVariant[] {
+export function extractRawVariants(content: string): RawVariant[] {
   const variants: RawVariant[] = [];
-  for (const line of iterateTagLines(content, "EXT-X-STREAM-INF")) {
-    const attrs = parseAttrs(line);
-    const resolution = parseResolution(attrs.get("RESOLUTION"));
-    if (!resolution) continue;
+  const lines = content.split(/\r?\n/);
+  for (const [i, line] of lines.entries()) {
+    if (!line.startsWith(STREAM_INF)) continue;
+    const attrs = parseAttrs(line.slice(STREAM_INF.length));
     variants.push({
-      width: resolution.width,
-      height: resolution.height,
+      ...parseResolution(attrs.get("RESOLUTION")),
+      uri: nextUri(lines, i),
       bandwidth: parsePositiveInt(attrs.get("BANDWIDTH")),
       codecs: attrs.get("CODECS"),
       frameRate: parsePositiveFloat(attrs.get("FRAME-RATE")),
@@ -104,6 +97,16 @@ function extractRawVariants(content: string): RawVariant[] {
     });
   }
   return variants;
+}
+
+/** Blank lines and comments may come in between. */
+function nextUri(lines: string[], tag: number): string {
+  for (let i = tag + 1; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.startsWith(STREAM_INF)) return "";
+    if (line && !line.startsWith("#")) return line;
+  }
+  return "";
 }
 
 // VIDEO-RANGE (RFC 8216bis §4.4.6.2) is authoritative: SDR, HLG, or PQ.
@@ -116,11 +119,17 @@ function parseVideoRange(value: string | undefined): boolean | undefined {
   return undefined;
 }
 
-function detectEncryption(content: string): boolean {
-  return /#EXT-X-(?:SESSION-)?KEY:[^\n]*METHOD=(?!NONE)\w+/i.test(content);
+export function isEncrypted(content: string): boolean {
+  return content
+    .split("\n")
+    .some(
+      (line) =>
+        /^\s*#EXT-X-(?:SESSION-)?KEY:/i.test(line) &&
+        /METHOD=(?!NONE)\w/i.test(line),
+    );
 }
 
-function extractAudioTracks(content: string): AudioTrack[] {
+export function extractAudioTracks(content: string): AudioTrack[] {
   const tracks: AudioTrack[] = [];
   const seen = new Set<string>();
 

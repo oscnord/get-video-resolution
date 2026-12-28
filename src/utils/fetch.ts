@@ -13,7 +13,7 @@ export interface FetchOptions {
 
 // Hard cap on manifest body size to protect against pathological/hostile servers.
 // 10 MB comfortably exceeds any real-world HLS or DASH manifest.
-const MANIFEST_SIZE_CAP = 10 * 1024 * 1024;
+export const MANIFEST_SIZE_CAP = 10 * 1024 * 1024;
 
 export function buildSignal(options: FetchOptions): {
   signal: AbortSignal | undefined;
@@ -66,21 +66,40 @@ export async function request<T>(
   } catch (error) {
     if (error instanceof NetworkError) throw error;
     throw new NetworkError(
-      `Failed to fetch ${url}: ${(error as Error).message}`,
+      `Failed to fetch ${url}: ${error instanceof Error ? error.message : error}`,
       { cause: error, context: { source: url } },
     );
   }
+}
+
+export interface Playlist {
+  content: string;
+  /** Where it was read from, after redirects. Bytes have no address. */
+  url?: string;
+}
+
+/** The address after redirects. Only the web counts, whatever a custom fetch says. */
+export function finalUrl(response: Response, url: string): string {
+  return isHttpUrl(response.url ?? "") ? response.url : url;
 }
 
 export async function loadManifest(
   source: string,
   options: FetchOptions,
 ): Promise<string> {
-  if (isHttpUrl(source)) return fetchRemote(source, options);
+  return (await loadPlaylist(source, options)).content;
+}
+
+export async function loadPlaylist(
+  source: string,
+  options: FetchOptions,
+): Promise<Playlist> {
+  if (isHttpUrl(source)) return await fetchRemote(source, options);
 
   const { readFile } = await import("node:fs/promises");
   try {
-    return await readFile(toFsPath(source), "utf-8");
+    const content = await readFile(toFsPath(source), "utf-8");
+    return { content, url: source };
   } catch (error) {
     throw new ManifestParseError(
       `Failed to read ${source}: ${(error as Error).message}`,
@@ -92,7 +111,7 @@ export async function loadManifest(
 async function fetchRemote(
   url: string,
   options: FetchOptions,
-): Promise<string> {
+): Promise<Playlist> {
   const { signal } = buildSignal(options);
 
   return await request(url, { signal }, options.fetch, async (response) => {
@@ -110,7 +129,8 @@ async function fetchRemote(
       }
     }
 
-    return await readBodyCapped(response, url);
+    const content = await readBodyCapped(response, url);
+    return { content, url: finalUrl(response, url) };
   });
 }
 
