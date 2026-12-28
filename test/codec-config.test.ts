@@ -59,6 +59,13 @@ test("a fragmented MP4 without a declared duration reports undefined, not 0", as
   expect(info.duration).toBeUndefined();
 });
 
+test("a corrupt Matroska duration is undefined, not Infinity", async () => {
+  const data = await readFile(fixture("hevc.mkv"));
+  const duration = data.indexOf(Buffer.from([0x44, 0x89, 0x88]));
+  data.writeDoubleBE(Number.POSITIVE_INFINITY, duration + 3);
+  expect((await parseFile(data, {})).duration).toBeUndefined();
+});
+
 describe("WebM VP9 codec features", () => {
   test("a complete set builds the full codec string", () => {
     const features = new Uint8Array([1, 1, 2, 2, 1, 31, 3, 1, 10, 4, 1, 1]);

@@ -517,10 +517,9 @@ export function parseWebM(data: Uint8Array): ParsedMetadata {
   const framerate = videoTrack.defaultDuration
     ? Math.round((1e9 / videoTrack.defaultDuration) * 1000) / 1000
     : undefined;
+  const seconds = ((info.duration ?? 0) * info.timestampScale) / 1e9;
   const duration =
-    info.duration !== undefined
-      ? (info.duration * info.timestampScale) / 1e9
-      : undefined;
+    Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
 
   const mappedAudio: AudioTrack[] = audioTracks.map((t) => ({
     codec: t.codecId
