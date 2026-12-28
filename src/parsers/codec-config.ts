@@ -139,12 +139,12 @@ const VP9_LEVEL = 2;
 const VP9_BIT_DEPTH = 3;
 
 /** WebM stores VP9 configuration as optional (id, length, value) triplets. */
-export function vp9CodecFromFeatures(features?: Uint8Array): CodecInfo {
+export function vp9CodecFromFeatures(
+  features: Uint8Array = new Uint8Array(),
+): CodecInfo {
   const values = new Map<number, number>();
-  for (let pos = 0; features && pos + 2 < features.length; ) {
+  for (let pos = 0; pos + 2 < features.length; pos += 2 + features[pos + 1])
     values.set(features[pos], features[pos + 2]);
-    pos += 2 + features[pos + 1];
-  }
 
   return vp9CodecInfo(
     values.get(VP9_PROFILE),
