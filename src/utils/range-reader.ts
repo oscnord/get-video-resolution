@@ -1,6 +1,6 @@
 import { NetworkError } from "../errors";
 import type { FetchOptions } from "./fetch";
-import { buildSignal } from "./fetch";
+import { buildSignal, request } from "./fetch";
 
 /** Bytes taken from the start of a source to identify and parse its header. */
 export const PROBE_SIZE = 1024 * 1024;
@@ -137,7 +137,6 @@ async function windowedReaderFromStream(
 }
 
 export function httpReader(url: string, options: FetchOptions): RangeReader {
-  const fetchFn = options.fetch ?? globalThis.fetch;
   // Built once, so `timeout` is a budget for the whole parse rather than a fresh
   // allowance per request. A parse can take several reads.
   const { signal } = buildSignal(options);
@@ -145,37 +144,46 @@ export function httpReader(url: string, options: FetchOptions): RangeReader {
   // Set once a server answers 200 to a ranged request, proving it will not seek.
   let unranged: RangeReader | undefined;
 
+  async function readResponse(
+    response: Response,
+    start: number,
+    length: number,
+  ): Promise<Uint8Array> {
+    if (!response.ok) {
+      // NetworkError, matching what the manifest paths throw for a non-2xx, so
+      // the error class does not depend on the source's file extension.
+      throw new NetworkError(`Failed to fetch ${url}: ${response.status}`, {
+        context: { source: url, status: response.status },
+      });
+    }
+
+    if (response.status === 206) {
+      const declared = response.headers
+        .get("content-range")
+        ?.match(/\/(\d+)\s*$/);
+      if (declared) total = Number(declared[1]);
+      return new Uint8Array(await response.arrayBuffer());
+    }
+
+    // 200 to a ranged request: the body is the whole file from offset 0.
+    unranged = response.body
+      ? await windowedReaderFromStream(response.body)
+      : bufferReader(new Uint8Array(await response.arrayBuffer()));
+    total = await unranged.size();
+    return await unranged.read(start, length);
+  }
+
   return {
     size: async () => total,
     read: async (start, length) => {
       if (unranged) return await unranged.read(start, length);
-
-      const response = await fetchFn(url, {
-        signal,
-        headers: { Range: `bytes=${start}-${start + length - 1}` },
-      });
-      if (!response.ok) {
-        // NetworkError, matching what the manifest paths throw for a non-2xx, so
-        // the error class does not depend on the source's file extension.
-        throw new NetworkError(`Failed to fetch ${url}: ${response.status}`, {
-          context: { source: url, status: response.status },
-        });
-      }
-
-      if (response.status === 206) {
-        const declared = response.headers
-          .get("content-range")
-          ?.match(/\/(\d+)\s*$/);
-        if (declared) total = Number(declared[1]);
-        return new Uint8Array(await response.arrayBuffer());
-      }
-
-      // 200 to a ranged request: the body is the whole file from offset 0.
-      unranged = response.body
-        ? await windowedReaderFromStream(response.body)
-        : bufferReader(new Uint8Array(await response.arrayBuffer()));
-      total = await unranged.size();
-      return await unranged.read(start, length);
+      const headers = { Range: `bytes=${start}-${start + length - 1}` };
+      return await request(
+        url,
+        { signal, headers },
+        options.fetch,
+        (response) => readResponse(response, start, length),
+      );
     },
   };
 }

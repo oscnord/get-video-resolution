@@ -21,6 +21,30 @@ export function buildSignal(options: FetchOptions): {
   return { signal: AbortSignal.any(signals) };
 }
 
+/**
+ * Sends a request and reads its body with `read`. Any failure on the way is a
+ * NetworkError that keeps the original as its cause.
+ */
+export async function request<T>(
+  url: string,
+  init: RequestInit,
+  fetchFn: typeof globalThis.fetch = globalThis.fetch,
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
+  try {
+    // A signal that has already fired emits no event, so a custom fetch that
+    // only listens for one would never settle.
+    init.signal?.throwIfAborted();
+    return await read(await fetchFn(url, init));
+  } catch (error) {
+    if (error instanceof NetworkError) throw error;
+    throw new NetworkError(
+      `Failed to fetch ${url}: ${(error as Error).message}`,
+      { cause: error, context: { source: url } },
+    );
+  }
+}
+
 export async function loadManifest(
   source: string,
   options: FetchOptions,
@@ -43,12 +67,9 @@ async function fetchRemote(
   url: string,
   options: FetchOptions,
 ): Promise<string> {
-  const fetchFn = options.fetch ?? globalThis.fetch;
   const { signal } = buildSignal(options);
 
-  try {
-    const response = await fetchFn(url, { signal });
-
+  return await request(url, { signal }, options.fetch, async (response) => {
     if (!response.ok) {
       throw new NetworkError(`Failed to fetch ${url}: HTTP ${response.status}`);
     }
@@ -64,15 +85,7 @@ async function fetchRemote(
     }
 
     return await readBodyCapped(response, url);
-  } catch (error) {
-    if (error instanceof NetworkError) throw error;
-    throw new NetworkError(
-      `Failed to fetch ${url}: ${(error as Error).message}`,
-      {
-        cause: error,
-      },
-    );
-  }
+  });
 }
 
 async function readBodyCapped(
