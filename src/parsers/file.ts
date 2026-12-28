@@ -3,13 +3,14 @@ import type { VideoInfo } from "../types";
 import { getAspectRatio } from "../utils/aspect-ratio";
 import { readU32BE } from "../utils/binary";
 import type { FetchOptions } from "../utils/fetch";
-import type { RangeReader } from "../utils/range-reader";
+import type { ByteRange, RangeReader } from "../utils/range-reader";
 import {
   blobReader,
   bufferReader,
   diskReader,
   httpReader,
   PROBE_SIZE,
+  sliceReader,
   streamReader,
 } from "../utils/range-reader";
 import type { ResolvedSource } from "../utils/source";
@@ -66,6 +67,14 @@ const PARSERS = {
   ts: parseTS,
 } as const;
 
+/** An ID3 tag, or the first frame of MPEG audio, AAC or AC-3. */
+function isAudioStream(data: Uint8Array): boolean {
+  const isTagged = data[0] === 0x49 && data[1] === 0x44 && data[2] === 0x33;
+  const isMpeg = data[0] === 0xff && (data[1] & 0xe0) === 0xe0;
+  const isAc3 = data[0] === 0x0b && data[1] === 0x77;
+  return isTagged || isMpeg || isAc3;
+}
+
 function parseData(
   data: Uint8Array,
   format?: Format,
@@ -73,6 +82,11 @@ function parseData(
 ): VideoInfo {
   const fmt = format ?? detectFormat(data);
   const parser = fmt !== "unknown" ? PARSERS[fmt] : undefined;
+  if (!parser && isAudioStream(data)) {
+    throw new MediaParseError("No video track found in audio file", {
+      context: { reason: "no-video-track" },
+    });
+  }
   if (!parser) {
     throw new MediaParseError(
       "Unrecognized file format. Supported formats: MP4, MOV, WebM, MKV, AVI, MPEG-TS.",
@@ -280,14 +294,27 @@ async function readerFor(
   throw new MediaParseError("Unsupported source type");
 }
 
+/** The metadata at the start of a source. Never looks for its end. */
+export async function parseHeader(
+  source: string,
+  options: FetchOptions,
+  range?: ByteRange,
+): Promise<VideoInfo> {
+  const use = (reader: RangeReader, probe: Uint8Array) =>
+    parseContainer({ ...reader, isTruncated: true }, probe);
+  return await withProbe(source, options, use, range);
+}
+
 /** Opens a source, reads its first bytes, and closes it once `use` is done. */
 export async function withProbe<T>(
   source: ResolvedSource,
   options: FetchOptions,
   use: (reader: RangeReader, probe: Uint8Array) => Promise<T>,
+  range?: ByteRange,
 ): Promise<T> {
   try {
-    const reader = await readerFor(source, options);
+    const whole = await readerFor(source, options);
+    const reader = range ? sliceReader(whole, range) : whole;
     try {
       return await use(reader, await reader.read(0, PROBE_SIZE));
     } finally {

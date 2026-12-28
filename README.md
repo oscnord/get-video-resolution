@@ -83,6 +83,21 @@ console.log(variants[0].audioTracks);
 //  { codec: "mp4a.40.2", language: "sv", channels: 2 }]
 ```
 
+### HLS without a declared resolution
+
+When a playlist has no `RESOLUTION`, or is a media playlist rather than a master playlist, the library opens the first segment and reads the metadata there:
+
+```typescript
+const info = await getVideoResolution("https://example.com/720p/index.m3u8");
+// width, height, codec and tracks from the first segment,
+// duration from the playlist (undefined while it is live)
+```
+
+- Every variant costs two more requests. A master playlist with more than 16 different undeclared variants throws instead.
+- A playlist from the web only leads to `http(s)` URLs, and one on disk only to files. A playlist passed as bytes leads nowhere, so an uploaded one can never trigger a request.
+- A custom `fetch` also receives the variant and segment URLs, which can be [on another host](#custom-fetch-with-auth-headers).
+- Segments encrypted with AES-128 cannot be read.
+
 ### Get lowest resolution
 
 ```typescript
@@ -108,14 +123,17 @@ Pass a custom `fetch` function for authenticated or proxied requests:
 const info = await getVideoResolution(
   "https://api.example.com/stream/master.m3u8",
   {
-    fetch: (url, init) =>
-      globalThis.fetch(url, {
-        ...init,
-        headers: { Authorization: "Bearer token" },
-      }),
+    fetch: (url, init) => {
+      const headers = new Headers(init?.headers); // keeps Range
+      if (new URL(String(url)).origin === "https://api.example.com")
+        headers.set("Authorization", "Bearer token");
+      return globalThis.fetch(url, { ...init, headers });
+    },
   },
 );
 ```
+
+Check the origin before adding credentials: an HLS playlist can lead to URLs on another host.
 
 ### Timeout and AbortSignal
 
@@ -350,7 +368,7 @@ try {
 | Error class | When |
 | --- | --- |
 | `NetworkError` | HTTP request failed, timed out, or was aborted. Covers a non-2xx response for any source, a file URL as much as a manifest |
-| `ManifestParseError` | HLS/DASH manifest could not be read or parsed, or has no resolution |
+| `ManifestParseError` | HLS/DASH manifest could not be read or parsed, or its resolution cannot be determined |
 | `UnsupportedSourceError` | Source string is not a valid path or URL |
 | `MediaParseError` | File could not be parsed or has no video track |
 

@@ -1,13 +1,13 @@
 import { ManifestParseError } from "../errors";
 import type { VideoInfo } from "../types";
-import type { FetchOptions } from "../utils/fetch";
-import { loadManifest } from "../utils/fetch";
+import type { FetchOptions, Playlist } from "../utils/fetch";
+import { loadPlaylist } from "../utils/fetch";
 import type { RangeReader } from "../utils/range-reader";
 import { PROBE_SIZE } from "../utils/range-reader";
 import type { ResolvedSource } from "../utils/source";
 import { parseDashManifest } from "./dash";
 import { parseContainer, withProbe } from "./file";
-import { parseHlsManifest } from "./hls";
+import { parsePlaylist } from "./hls-playlist";
 
 /** Parses a source whose name says nothing: a media file, or a manifest. */
 export async function parseMedia(
@@ -18,11 +18,10 @@ export async function parseMedia(
     const manifest = detectManifest(probe);
     if (!manifest) return [await parseContainer(reader, probe)];
 
-    const content = await readManifest(source, options, reader, probe);
-    const name = typeof source === "string" ? source : undefined;
+    const playlist = await readManifest(source, options, reader, probe);
     return manifest === "hls"
-      ? parseHlsManifest(content, name)
-      : parseDashManifest(content, name);
+      ? await parsePlaylist(playlist, options)
+      : parseDashManifest(playlist.content, playlist.url);
   });
 }
 
@@ -54,15 +53,17 @@ async function readManifest(
   options: FetchOptions,
   reader: RangeReader,
   probe: Uint8Array,
-): Promise<string> {
+): Promise<Playlist> {
   if (reader.isTruncated) {
     throw new ManifestParseError(
       "Manifest is too large to read from a stream. Pass a URL, Blob or Buffer instead.",
     );
   }
   const size = await reader.size();
-  if (size !== undefined && probe.length >= size) return decode(probe);
+  const url = typeof source === "string" ? source : undefined;
+  if (size !== undefined && probe.length >= size)
+    return { content: decode(probe), url: reader.url?.() ?? url };
   // A server may send less than the range it was asked for.
-  if (typeof source === "string") return await loadManifest(source, options);
-  return decode(await reader.read(0, size ?? PROBE_SIZE));
+  if (url) return await loadPlaylist(url, options);
+  return { content: decode(await reader.read(0, size ?? PROBE_SIZE)) };
 }

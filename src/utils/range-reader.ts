@@ -1,6 +1,6 @@
 import { NetworkError } from "../errors";
 import type { FetchOptions } from "./fetch";
-import { buildSignal, request } from "./fetch";
+import { buildSignal, finalUrl, request } from "./fetch";
 import { toFsPath } from "./source";
 
 /** Bytes taken from the start of a source to identify and parse its header. */
@@ -28,6 +28,8 @@ export interface RangeReader {
   read(start: number, length: number): Promise<Uint8Array>;
   /** The source goes on past `size`, but the rest was discarded. */
   isTruncated?: boolean;
+  /** The address after redirects, once something was read. */
+  url?(): string;
   /** Releases any held handle. Only the disk backend needs one. */
   close?(): Promise<void>;
 }
@@ -56,6 +58,27 @@ export function blobReader(blob: Blob): RangeReader {
     // slice() is a lazy view: nothing is materialised until arrayBuffer().
     read: async (start, length) =>
       new Uint8Array(await blob.slice(start, start + length).arrayBuffer()),
+  };
+}
+
+export interface ByteRange {
+  start: number;
+  length: number;
+}
+
+/** A part of a source as a source of its own. */
+export function sliceReader(
+  reader: RangeReader,
+  range: ByteRange,
+): RangeReader {
+  return {
+    ...reader,
+    size: async () => range.length,
+    read: async (start, length) => {
+      const available = Math.min(length, range.length - start);
+      if (available <= 0) return new Uint8Array();
+      return await reader.read(range.start + start, available);
+    },
   };
 }
 
@@ -145,6 +168,7 @@ export function httpReader(url: string, options: FetchOptions): RangeReader {
   // allowance per request. A parse can take several reads.
   const { signal } = buildSignal(options);
   let total: number | undefined;
+  let address = url;
   // Set once a server answers 200 to a ranged request, proving it will not seek.
   let unranged: RangeReader | undefined;
 
@@ -161,6 +185,7 @@ export function httpReader(url: string, options: FetchOptions): RangeReader {
       });
     }
 
+    address = finalUrl(response, url);
     if (response.status === 206) {
       const declared = response.headers
         .get("content-range")
@@ -179,6 +204,7 @@ export function httpReader(url: string, options: FetchOptions): RangeReader {
 
   return {
     size: async () => total,
+    url: () => address,
     read: async (start, length) => {
       if (unranged) return await unranged.read(start, length);
       const headers = { Range: `bytes=${start}-${start + length - 1}` };

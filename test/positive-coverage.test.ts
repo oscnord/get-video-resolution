@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { join } from "node:path";
 import { ManifestParseError } from "../src/errors";
 import { parseDash } from "../src/parsers/dash";
-import { parseHls } from "../src/parsers/hls";
+import { parseHls } from "../src/parsers/hls-playlist";
 import { getVideoResolution } from "../src/resolver";
 
 const fixturesDir = join(import.meta.dir, "fixtures");

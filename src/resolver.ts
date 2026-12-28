@@ -1,5 +1,5 @@
 import { parseDash } from "./parsers/dash";
-import { parseHls } from "./parsers/hls";
+import { parseHls } from "./parsers/hls-playlist";
 import { parseMedia } from "./parsers/media";
 import type {
   GetVideoResolutionOptions,
