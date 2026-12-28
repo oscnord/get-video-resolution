@@ -443,7 +443,8 @@ function describeMpeg2(stream: Uint8Array): VideoDescription | undefined {
   const header = findUnit(stream, (code) => code === MPEG2_SEQUENCE_HEADER);
   if (!header || header.length < 5) return undefined;
 
-  const extension = readMpeg2Extension(stream);
+  const headerStart = header.byteOffset - stream.byteOffset;
+  const extension = readMpeg2Extension(stream.subarray(headerStart));
   const width = (header[1] << 4) + (header[2] >> 4) + (extension?.width ?? 0);
   const height =
     ((header[2] & 0x0f) << 8) + header[3] + (extension?.height ?? 0);
@@ -467,7 +468,10 @@ function describeMpeg2(stream: Uint8Array): VideoDescription | undefined {
   };
 }
 
-/** The high bits of the size, and a factor for unusual frame rates. */
+/**
+ * The high bits of the size, and a factor for unusual frame rates. Takes the
+ * stream from its sequence header, which the extension follows.
+ */
 function readMpeg2Extension(
   stream: Uint8Array,
 ): { width: number; height: number; rate: number } | undefined {

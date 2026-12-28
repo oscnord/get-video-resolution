@@ -230,6 +230,26 @@ describe("MPEG-TS", () => {
     expect((await getVideoResolution(sound)).duration).toBeCloseTo(0.4, 5);
   });
 
+  test("an MPEG-2 recording that starts between two sequence headers", async () => {
+    const data = await readFile(fixture("radio_first.mpegts"));
+    const first = data.indexOf(Buffer.from([0, 0, 1, 0xb3]));
+    const start = Math.floor(first / 188) * 188;
+    const pid = data.readUInt16BE(start + 1) & 0x1fff;
+    const picture = Buffer.from([0, 0, 1, 0xe0, 0, 0, 0x80, 0, 0]);
+    const pictureExtension = [0, 0, 1, 0xb5, 0x8f, 0xff, 0xf7, 0x5d, 0x80];
+    const packet = tablePacket(
+      Buffer.concat([picture, Buffer.from(pictureExtension)]),
+    );
+    packet.writeUInt16BE(0x4000 | pid, 1);
+    const cut = Buffer.concat([
+      data.subarray(0, start),
+      packet,
+      data.subarray(start),
+    ]);
+    const info = await getVideoResolution(cut);
+    expect(info.codec).toBe("mp2v");
+  });
+
   test("a transport stream without tables is reported as having no video", async () => {
     const nulls = Buffer.concat(new Array(20).fill(NULL_PACKET));
     const error = await getVideoResolution(nulls).catch((e) => e);
