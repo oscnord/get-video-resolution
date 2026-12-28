@@ -1,4 +1,5 @@
 import { readU16BE, readU32BE } from "../utils/binary";
+import { parseAvcSps } from "./sps";
 
 export interface CodecInfo {
   codec: string;
@@ -30,8 +31,15 @@ function avcBitDepth(config: Uint8Array): number | undefined {
   // The depth sits behind the SPS and PPS lists: chroma_format, then luma depth.
   const ppsList = skipParameterSets(config, 6, config[5] & 0x1f);
   const extension = skipParameterSets(config, ppsList + 1, config[ppsList]);
-  if (extension + 1 >= config.length) return undefined;
+  if (extension + 1 >= config.length) return firstSpsBitDepth(config);
   return (config[extension + 1] & 0x07) + 8;
+}
+
+/** Older muxers end the record after the PPS list. */
+function firstSpsBitDepth(config: Uint8Array): number | undefined {
+  const end = 8 + readU16BE(config, 6);
+  if ((config[5] & 0x1f) === 0 || end > config.length) return undefined;
+  return parseAvcSps(config.subarray(8, end))?.bitDepth;
 }
 
 function skipParameterSets(
