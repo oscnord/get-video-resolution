@@ -3,11 +3,11 @@
 [![CI](https://github.com/oscnord/get-video-resolution/actions/workflows/ci.yml/badge.svg)](https://github.com/oscnord/get-video-resolution/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@oscnord/get-video-resolution)](https://www.npmjs.com/package/@oscnord/get-video-resolution)
 
-Get resolution, codec, audio tracks, subtitles, bit depth, rotation, and more from any video source. Supports local files (MP4, MOV, WebM, MKV, AVI), HLS streams, DASH manifests, and binary input (Buffer/ArrayBuffer/Blob).
+Get resolution, codec, audio tracks, subtitles, bit depth, rotation, and more from any video source. Supports local files (MP4, MOV, WebM, MKV, AVI, MPEG-TS), HLS streams, DASH manifests, and binary input (Buffer/ArrayBuffer/Blob).
 
 Zero dependencies. No native binaries. Browser-compatible for URL/Blob sources (see [Where it runs](#where-it-runs)).
 
-Reads only the header regions it needs, never the whole file: about 1 MB from the start, plus a small tail read when an MP4 stores its `moov` at the end. That holds identically for a URL, a local path, a `Buffer`, a `Blob`/`File` and a `ReadableStream`, so a 1.5 GB source costs the same as a 4 MB one.
+Reads only the header regions it needs, never the whole file: about 1 MB from the start, plus a small tail read when an MP4 stores its `moov` at the end, or for the duration of an MPEG-TS file. That holds identically for a URL, a local path, a `Buffer`, a `Blob`/`File` and a `ReadableStream`, so a 1.5 GB source costs the same as a 4 MB one.
 
 Two bounded exceptions: a server that ignores `Range` has its body streamed through once, so memory stays bounded but the bandwidth cannot be reclaimed; and a container whose format cannot be identified from the first 1 MB is read in full, up to a 64 MB ceiling, before giving up.
 
@@ -295,7 +295,7 @@ The input type is detected automatically:
 | ------ | ------ |
 | Ends in `.m3u8`, or the content starts with `#EXTM3U` | HLS manifest parser |
 | Ends in `.mpd`, or the content is XML with an `<MPD>` element | DASH manifest parser |
-| Everything else | Built-in file parser (MP4, MOV, WebM, MKV, AVI) |
+| Everything else | Built-in file parser (MP4, MOV, WebM, MKV, AVI, MPEG-TS) |
 
 ## Limitations
 
@@ -303,13 +303,14 @@ Deliberate scope boundaries, not bugs:
 
 - **`width` / `height` are coded dimensions.** `aspectRatio` is the *display* aspect ratio: MP4 `pasp`, Matroska `DisplayWidth`/`DisplayHeight`, and DASH `sar`/`par` are all applied, so 1440×1080 anamorphic reports `1440`, `1080`, and `"16:9"`. It is not adjusted for `rotation`; `displayWidth` and `displayHeight` are. HLS manifests only declare the display size, so that is what `width` and `height` hold for them.
 - **`hdr` requires an explicit signal.** MP4 `colr`, HLS `VIDEO-RANGE`, and the DASH CICP `TransferCharacteristics` descriptor are trusted; Dolby Vision codec strings (`dvhe.`/`dvh1.`) count on their own. A 10-bit profile alone (HEVC Main 10, AV1 High, VP9 profile 2) is **not** treated as HDR, because plenty of SDR content ships that way. An unsignalled HDR stream therefore reports `hdr: false`.
-- **`codec` is as specific as the container allows.** MP4, MOV and MKV store the full configuration, so the string can go straight to `MediaSource.isTypeSupported()`. AVI has only a FourCC, and many WebM files omit the VP9 profile and level, so those report a short form such as `"avc1"` or `"vp09"`.
-- **`framerate` is an average, not an instantaneous rate.** For MP4 it is the mean over every `stts` entry (total samples ÷ total duration), which is exact for CFR and an average for VFR. WebM/MKV uses `DefaultDuration`; AVI uses `dwRate`/`dwScale`. All are rounded to 3 decimals.
+- **`codec` is as specific as the container allows.** MP4, MOV, MKV and MPEG-TS store the full configuration, so the string fits the `codecs` part of a type for `MediaSource.isTypeSupported()`, as in `video/mp4; codecs="avc1.640028"`. AVI has only a FourCC, and many WebM files omit the VP9 profile and level, so those report a short form such as `"avc1"` or `"vp09"`.
+- **`framerate` is an average, not an instantaneous rate.** For MP4 it is the mean over every `stts` entry (total samples ÷ total duration), which is exact for CFR and an average for VFR. WebM/MKV uses `DefaultDuration`; AVI uses `dwRate`/`dwScale`; MPEG-TS uses the rate the video declares, or the distance between timestamps when it declares none. All are rounded to 3 decimals.
 - **Only the first sample entry in an `stsd` box is read.** Tracks that change codec or dimensions mid-stream (multi-entry `stsd`) report the first entry only. This is rare outside of legacy QuickTime edits.
 - **The first video track wins.** Files with multiple video tracks (e.g. a thumbnail track) report the first one tagged with the `vide` handler.
 - **Only the first DASH `<Period>` is read.** Multi-period manifests (ad insertion, spliced content) report the first period's representations.
 - **HLS audio renditions are deduplicated by language and channel count.** A language offered at several bitrates collapses to one entry; a 5.1 mix stays separate from the stereo one.
-- **Only headers are read.** Metadata comes from the container. Bitstream-level details (SPS/VUI, per-frame HDR metadata) are never parsed, so a 1 MB probe is all that is fetched.
+- **Only headers are read.** Frames are never decoded, and per-frame HDR metadata is not read. MPEG-TS has no container header, so its metadata comes from the first H.264, HEVC or MPEG-2 sequence header.
+- **MPEG-TS duration needs the end of the source.** It is the distance between the first and last timestamps, so a `ReadableStream` longer than 2 MB returns no `duration`, and recordings joined without rewriting their timestamps can return a wrong one.
 
 ## Error handling
 
@@ -373,7 +374,7 @@ try {
 ```typescript
 interface VideoResolutionErrorContext {
   source?: string;       // URL or path being processed
-  format?: string;       // "mp4" | "webm" | "avi" | "hls" | "dash"
+  format?: string;       // "mp4" | "webm" | "avi" | "ts" | "hls" | "dash"
   byteOffset?: number;   // file offset, for parser errors
   status?: number;       // HTTP status, for network errors
   reason?:               // machine-readable cause, so you never match on message text
