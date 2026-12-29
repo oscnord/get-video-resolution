@@ -1,11 +1,11 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { join } from "node:path";
 import { ManifestParseError } from "../src/errors";
 import { parseDash } from "../src/parsers/dash";
 import { parseHls } from "../src/parsers/hls-playlist";
 import { getVideoResolution } from "../src/resolver";
 
-const fixturesDir = join(import.meta.dir, "fixtures");
+const fixturesDir = join(import.meta.dirname, "fixtures");
 
 describe("DASH multi-Period manifest", () => {
   test("uses the first Period only", async () => {
@@ -30,7 +30,7 @@ describe("DASH audio-only manifest", () => {
     </AdaptationSet>
   </Period>
 </MPD>`;
-    const fetchMock = mock(() =>
+    const fetchMock = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     await expect(
@@ -44,7 +44,7 @@ describe("HLS multi-codec extraction", () => {
     const manifest = `#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2,ec-3"
 1080p.m3u8`;
-    const fetchMock = mock(() =>
+    const fetchMock = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     const variants = await parseHls("https://example.com/master.m3u8", {

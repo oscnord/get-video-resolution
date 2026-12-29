@@ -1,11 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MediaParseError } from "../src/errors";
 import { parseHevcSps } from "../src/parsers/sps";
 import { getVideoResolution } from "../src/resolver";
 
-const fixture = (name: string) => join(import.meta.dir, "fixtures", "ts", name);
+const fixture = (name: string) =>
+  join(import.meta.dirname, "fixtures", "ts", name);
 
 const NULL_PACKET = Buffer.alloc(188, 0xff);
 NULL_PACKET.set([0x47, 0x1f, 0xff, 0x10]);
@@ -210,7 +211,7 @@ describe("MPEG-TS", () => {
 
   test("an MP4 that starts with a large box full of 0x47", async () => {
     const mp4 = await readFile(
-      join(import.meta.dir, "fixtures", "h264_1080p.mp4"),
+      join(import.meta.dirname, "fixtures", "h264_1080p.mp4"),
     );
     const padding = Buffer.alloc(1024 * 1024 + 4096, 0x47);
     padding.writeUInt32BE(padding.length, 0);

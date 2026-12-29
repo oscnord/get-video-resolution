@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { readdirSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -129,7 +129,7 @@ class TrackedBlob extends Blob {
 
 /** Serves `bytes` over HTTP, honouring a single `bytes=a-b` range. */
 function rangeServer(bytes: Uint8Array) {
-  return mock(async (_url: string, init?: RequestInit) => {
+  return vi.fn(async (_url: string, init?: RequestInit) => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
     const match = headers.Range?.match(/bytes=(\d+)-(\d+)/);
     if (!match) {
@@ -193,7 +193,7 @@ describe("bounded reads", () => {
   test("a Range-capable server transfers only the head and tail", async () => {
     const bytes = mp4WithTrailingMoov(8 * PROBE_SIZE);
     let transferred = 0;
-    const fetchMock = mock(async (_url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       const headers = (init?.headers ?? {}) as Record<string, string>;
       const match = headers.Range?.match(/bytes=(\d+)-(\d+)/);
       if (!match) return new Response(bytes, { status: 200 });
@@ -220,7 +220,7 @@ describe("bounded reads", () => {
 describe("server that ignores Range", () => {
   /** Body as a stream with no content-length, so the total length is unknowable. */
   const streamingServer = (bytes: Uint8Array) =>
-    mock(async () => {
+    vi.fn(async () => {
       let offset = 0;
       const body = new ReadableStream<Uint8Array>({
         pull(controller) {
@@ -333,7 +333,7 @@ describe("reads never exceed the source", () => {
     // Exclusive end offsets, not lengths: a short range can still sit past EOF,
     // e.g. bytes=2000000-3000000 in a 2 MB file.
     const requestedEnds: number[] = [];
-    const fetchMock = mock(async (_url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       const headers = (init?.headers ?? {}) as Record<string, string>;
       const match = headers.Range?.match(/bytes=(\d+)-(\d+)/);
       if (!match) return new Response(bytes, { status: 200 });
@@ -369,7 +369,7 @@ describe("timeout budget", () => {
     // the budget the caller asked for.
     const bytes = mp4WithTrailingMoov();
     const signals: (AbortSignal | null | undefined)[] = [];
-    const fetchMock = mock(async (_url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       signals.push(init?.signal);
       const headers = (init?.headers ?? {}) as Record<string, string>;
       const match = headers.Range?.match(/bytes=(\d+)-(\d+)/);
@@ -395,7 +395,7 @@ describe("timeout budget", () => {
     const bytes = mp4WithTrailingMoov();
     const controller = new AbortController();
     let seen = 0;
-    const fetchMock = mock(async (_url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.signal) seen += 1;
       const headers = (init?.headers ?? {}) as Record<string, string>;
       const match = headers.Range?.match(/bytes=(\d+)-(\d+)/);
@@ -490,7 +490,7 @@ describe("resource handling", () => {
 
 describe("HTTP failures", () => {
   test("a non-2xx response is a NetworkError, matching the manifest paths", async () => {
-    const fetchMock = mock(async () => new Response("nope", { status: 404 }));
+    const fetchMock = vi.fn(async () => new Response("nope", { status: 404 }));
     await expect(
       parseFile("https://example.com/missing.mp4", {
         fetch: fetchMock as unknown as typeof globalThis.fetch,

@@ -1,10 +1,10 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { join } from "node:path";
 import { ManifestParseError, NetworkError } from "../../src/errors";
 import { parseFile } from "../../src/parsers/file";
 import { loadManifest } from "../../src/utils/fetch";
 
-const fixturesDir = join(import.meta.dir, "..", "fixtures");
+const fixturesDir = join(import.meta.dirname, "..", "fixtures");
 
 describe("loadManifest", () => {
   test("reads a local file", async () => {
@@ -20,7 +20,7 @@ describe("loadManifest", () => {
   });
 
   test("fetches a remote URL", async () => {
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response("remote content", { status: 200 })),
     );
     const content = await loadManifest("https://example.com/test.m3u8", {
@@ -31,7 +31,7 @@ describe("loadManifest", () => {
   });
 
   test("throws NetworkError on non-ok response", async () => {
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response("", { status: 404 })),
     );
     await expect(
@@ -40,7 +40,7 @@ describe("loadManifest", () => {
   });
 
   test("throws NetworkError on fetch rejection", async () => {
-    const mockFetch = mock(() => Promise.reject(new Error("network down")));
+    const mockFetch = vi.fn(() => Promise.reject(new Error("network down")));
     await expect(
       loadManifest("https://example.com/test.m3u8", { fetch: mockFetch }),
     ).rejects.toBeInstanceOf(NetworkError);
@@ -48,7 +48,7 @@ describe("loadManifest", () => {
 
   test("passes signal to fetch", async () => {
     const controller = new AbortController();
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response("ok", { status: 200 })),
     );
     await loadManifest("https://example.com/test.m3u8", {
@@ -61,7 +61,7 @@ describe("loadManifest", () => {
   });
 
   test("creates timeout signal when timeout is set", async () => {
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response("ok", { status: 200 })),
     );
     await loadManifest("https://example.com/test.m3u8", {
@@ -101,7 +101,7 @@ describe("a failed request is a NetworkError for media files and manifests alike
 
     test("without calling fetch when the signal has already fired", async () => {
       // A fired signal emits no event, so this fetch would never settle.
-      const fetch = mock(() => new Promise(() => {}));
+      const fetch = vi.fn(() => new Promise(() => {}));
       await expect(
         load[kind](fetch, AbortSignal.abort()),
       ).rejects.toBeInstanceOf(NetworkError);

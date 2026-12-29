@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { join } from "node:path";
 import { MediaParseError } from "../src/errors";
 import { parseAVI } from "../src/parsers/avi";
@@ -8,7 +8,7 @@ import { parseWebM } from "../src/parsers/webm";
 import { getVideoResolution } from "../src/resolver";
 import type { VideoInfo } from "../src/types";
 
-const fixtures = (name: string) => join(import.meta.dir, "fixtures", name);
+const fixtures = (name: string) => join(import.meta.dirname, "fixtures", name);
 
 describe("feature: structured error context", () => {
   test("MediaParseError from MP4 carries format='mp4'", async () => {
@@ -70,7 +70,7 @@ describe("feature: deterministic pickVariants tie-break", () => {
 a.m3u8
 #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,CODECS="avc1.640028"
 b.m3u8`;
-    const fetchMock = mock(() =>
+    const fetchMock = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     const result = (await getVideoResolution("https://example.com/m.m3u8", {
@@ -85,7 +85,7 @@ b.m3u8`;
 a.m3u8
 #EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=640x360,CODECS="avc1"
 b.m3u8`;
-    const fetchMock = mock(() =>
+    const fetchMock = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     const result = (await getVideoResolution("https://example.com/m.m3u8", {

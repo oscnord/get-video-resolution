@@ -2,12 +2,12 @@
 // Each test pins a contract that, if regressed, would surface a real issue
 // users have hit (or could plausibly hit).
 
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getVideoResolution } from "../src/resolver";
 
-const distDir = join(import.meta.dir, "..", "dist");
+const distDir = join(import.meta.dirname, "..", "dist");
 
 describe("gap: built bundles must contain real code, not just export wrappers", () => {
   // The Bun 1.3.13 bundler regression silently produced a 52-line CJS that
@@ -43,7 +43,7 @@ describe("gap: every network code path must honour options.timeout", () => {
   // the caller-supplied timeout, not just the explicit signal.
 
   test("file URL: probe Range request times out", async () => {
-    const fetchMock = mock(
+    const fetchMock = vi.fn(
       (_url: string, init?: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () =>
@@ -60,7 +60,7 @@ describe("gap: every network code path must honour options.timeout", () => {
   });
 
   test("manifest: HLS GET times out", async () => {
-    const fetchMock = mock(
+    const fetchMock = vi.fn(
       (_url: string, init?: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () =>
@@ -87,7 +87,7 @@ describe("gap: custom fetch is used for every network request", () => {
     const manifest = `#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360
 360.m3u8`;
-    const fetchMock = mock(() => {
+    const fetchMock = vi.fn(() => {
       callCount++;
       return Promise.resolve(new Response(manifest, { status: 200 }));
     });
@@ -104,7 +104,7 @@ describe("gap: custom fetch is used for every network request", () => {
       throw new Error("globalThis.fetch must not be called");
     }) as typeof globalThis.fetch;
     try {
-      const ok = mock(() =>
+      const ok = vi.fn(() =>
         Promise.resolve(
           new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }),
         ),
@@ -130,7 +130,7 @@ describe("gap: pickVariants must be deterministic on ties", () => {
 a.m3u8
 #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1280x720,CODECS="avc1.4d4016"
 b.m3u8`;
-    const fetchMock = mock(() =>
+    const fetchMock = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     const result = (await getVideoResolution("https://example.com/m.m3u8", {

@@ -447,7 +447,7 @@ const info = await getVideoResolution("/path/to/video.mp4");
 
 ## Development
 
-Requires [pnpm](https://pnpm.io) and [Bun](https://bun.sh) (test runner and bundler).
+Requires [pnpm](https://pnpm.io) and [Bun](https://bun.sh) (bundler).
 
 ```bash
 pnpm install

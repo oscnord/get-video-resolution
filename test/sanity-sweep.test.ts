@@ -1,10 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseFile } from "../src/parsers/file";
 import type { VideoInfo } from "../src/types";
 
-const fixturesDir = join(import.meta.dir, "fixtures");
+const fixturesDir = join(import.meta.dirname, "fixtures");
 
 const FILE_EXTENSIONS = [".mp4", ".mov", ".webm", ".mkv", ".avi"];
 

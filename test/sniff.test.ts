@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { getVideoResolution } from "../src/resolver";
 
 describe("the deprecated sniff option", () => {
@@ -7,7 +7,7 @@ describe("the deprecated sniff option", () => {
 #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080
 1080p/playlist.m3u8`;
 
-    const mockFetch = mock(() => Promise.resolve(new Response(hlsManifest)));
+    const mockFetch = vi.fn(() => Promise.resolve(new Response(hlsManifest)));
 
     const result = await getVideoResolution(
       "https://example.com/stream?token=abc",
@@ -25,7 +25,7 @@ describe("the deprecated sniff option", () => {
   </AdaptationSet></Period>
 </MPD>`;
 
-    const mockFetch = mock(() => Promise.resolve(new Response(mpd)));
+    const mockFetch = vi.fn(() => Promise.resolve(new Response(mpd)));
 
     const result = await getVideoResolution(
       "https://example.com/stream?format=dash",

@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { join } from "node:path";
 import * as pkg from "../src/index";
 import {
@@ -10,7 +10,7 @@ import {
   VideoResolutionError,
 } from "../src/index";
 
-const fixturesDir = join(import.meta.dir, "fixtures");
+const fixturesDir = join(import.meta.dirname, "fixtures");
 
 describe("public re-export surface", () => {
   test("exports getVideoResolution", () => {
@@ -58,7 +58,7 @@ describe("pick: 'highest' (default)", () => {
 describe("signal precedence over timeout", () => {
   test("caller signal aborts even when timeout is set", async () => {
     const controller = new AbortController();
-    const fetchMock = mock((_url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
       return new Promise<Response>((_resolve, reject) => {
         const signal = init?.signal;
         if (signal?.aborted) {
@@ -83,7 +83,7 @@ describe("signal precedence over timeout", () => {
 
 describe("custom fetch routing", () => {
   test("not invoked for local file paths", async () => {
-    const fetchMock = mock(() => {
+    const fetchMock = vi.fn(() => {
       throw new Error("should not be called for local paths");
     });
     const result = await getVideoResolution(join(fixturesDir, "test.mp4"), {
@@ -97,7 +97,7 @@ describe("custom fetch routing", () => {
     const manifest = `#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360,CODECS="avc1.42c01e"
 360p.m3u8`;
-    const fetchMock = mock(() =>
+    const fetchMock = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     await getVideoResolution("https://example.com/master.m3u8", {

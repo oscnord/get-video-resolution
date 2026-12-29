@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -11,11 +11,11 @@ import {
 } from "../src/errors";
 import { getVideoResolution } from "../src/resolver";
 
-const fixture = (name: string) => join(import.meta.dir, "fixtures", name);
+const fixture = (name: string) => join(import.meta.dirname, "fixtures", name);
 const mp4 = fixture("h264_1080p.mp4");
 
 const serve = (body: string | Uint8Array) =>
-  mock((_url: string, _init?: RequestInit) =>
+  vi.fn((_url: string, _init?: RequestInit) =>
     Promise.resolve(new Response(body)),
   );
 
@@ -147,7 +147,7 @@ describe("manifests are recognized by content", () => {
 
   test("a server that sends less than the range it was asked for", async () => {
     const body = long(300);
-    const fetch = mock((_url: string, init?: RequestInit) => {
+    const fetch = vi.fn((_url: string, init?: RequestInit) => {
       const isRanged = new Headers(init?.headers).has("range");
       if (!isRanged) return Promise.resolve(new Response(body));
       const headers = { "content-range": `bytes 0-65535/${body.length}` };
