@@ -447,7 +447,7 @@ const info = await getVideoResolution("/path/to/video.mp4");
 
 ## Development
 
-Requires [pnpm](https://pnpm.io) and [Bun](https://bun.sh) (bundler).
+Requires [pnpm](https://pnpm.io) and Node 22.18 or newer. The package itself supports Node 18+.
 
 ```bash
 pnpm install

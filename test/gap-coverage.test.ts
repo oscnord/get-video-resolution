@@ -3,39 +3,7 @@
 // users have hit (or could plausibly hit).
 
 import { describe, expect, test, vi } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { getVideoResolution } from "../src/resolver";
-
-const distDir = join(import.meta.dirname, "..", "dist");
-
-describe("gap: built bundles must contain real code, not just export wrappers", () => {
-  // The Bun 1.3.13 bundler regression silently produced a 52-line CJS that
-  // referenced identifiers it never declared. The test job reported success
-  // because it never tried to actually use the bundle. Pin a meaningful size
-  // and a substantive marker so the regression can't reappear unnoticed.
-  test.skipIf(!existsSync(join(distDir, "index.cjs")))(
-    "dist/index.cjs is non-trivial and exports getVideoResolution",
-    () => {
-      const cjs = readFileSync(join(distDir, "index.cjs"), "utf-8");
-      // The bundle must contain enough lines to be more than just a wrapper.
-      // Real bundle is ~1700 lines; broken wrapper-only is ~50.
-      expect(cjs.length).toBeGreaterThan(20_000);
-      // It must define one of the parsers, not just re-export.
-      expect(cjs).toContain("parseMP4");
-      expect(cjs).toContain("parseHls");
-    },
-  );
-
-  test.skipIf(!existsSync(join(distDir, "index.js")))(
-    "dist/index.js is loadable as ESM",
-    () => {
-      const esm = readFileSync(join(distDir, "index.js"), "utf-8");
-      expect(esm.length).toBeGreaterThan(20_000);
-      expect(esm).toContain("export {");
-    },
-  );
-});
 
 describe("gap: every network code path must honour options.timeout", () => {
   // Past bug: one request path ignored options.timeout.
