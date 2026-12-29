@@ -3,15 +3,28 @@
 [![CI](https://github.com/oscnord/get-video-resolution/actions/workflows/ci.yml/badge.svg)](https://github.com/oscnord/get-video-resolution/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@oscnord/get-video-resolution)](https://www.npmjs.com/package/@oscnord/get-video-resolution)
 
-Get resolution, codec, audio tracks, subtitles, bit depth, rotation, and more from any video source. Supports local files (MP4, MOV, WebM, MKV, AVI, MPEG-TS), HLS streams, DASH manifests, and binary input (Buffer/ArrayBuffer/Blob).
+Get the dimensions, duration, codec and other metadata of a video in Node.js, Bun or the browser, without installing ffmpeg or ffprobe.
 
-Zero dependencies. No native binaries. Browser-compatible for URL/Blob sources (see [Where it runs](#where-it-runs)).
+```typescript
+import { getVideoResolution } from "@oscnord/get-video-resolution";
 
-Reads only the header regions it needs, never the whole file: about 1 MB from the start, plus a small tail read when an MP4 stores its `moov` at the end, or for the duration of an MPEG-TS file. That holds identically for a URL, a local path, a `Buffer`, a `Blob`/`File` and a `ReadableStream`, so a 1.5 GB source costs the same as a 4 MB one.
+const video = await getVideoResolution("https://example.com/video.mp4");
 
-Two bounded exceptions: a server that ignores `Range` has its body streamed through once, so memory stays bounded but the bandwidth cannot be reclaimed; and a container whose format cannot be identified from the first 1 MB is read in full, up to a 64 MB ceiling, before giving up.
+video.width; // 1920
+video.height; // 1080
+video.duration; // 120.5
+video.codec; // "avc1.640028"
+```
 
-**[Try it in your browser →](https://www.oscarnord.com/get-video-resolution/)** Drop a video file or paste a stream URL and read the parsed `VideoInfo`, no install required.
+- **Files and streams:** MP4, MOV, WebM, MKV, AVI, MPEG-TS, HLS (`.m3u8`) and DASH (`.mpd`)
+- **Any source:** URL, file path, `File`, `Blob`, `Buffer`, `ArrayBuffer` or `ReadableStream` (see [Where it runs](#where-it-runs))
+- **More than the size:** framerate, HDR, bit depth, rotation, DRM, audio and subtitle tracks
+- **Fast on large files:** usually reads about 1 MB, [not the whole file](#how-much-it-reads)
+- **Zero dependencies** and no native binaries
+
+**[Try it in your browser →](https://www.oscarnord.com/get-video-resolution/)** Drop a video file or paste a stream URL, no install required.
+
+It reads what the file declares and doesn't decode video. To analyze individual frames or check a file for damage, use ffprobe.
 
 ## Install
 
@@ -194,6 +207,12 @@ export default async function Page({ params }: { params: { id: string } }) {
   return <p>{info.width}×{info.height}</p>;
 }
 ```
+
+## How much it reads
+
+Reads only the header regions it needs, never the whole file: about 1 MB from the start, plus a small tail read when an MP4 stores its `moov` at the end, or for the duration of an MPEG-TS file. That holds identically for a URL, a local path, a `Buffer`, a `Blob`/`File` and a `ReadableStream`, so a 1.5 GB source costs the same as a 4 MB one.
+
+Two bounded exceptions: a server that ignores `Range` has its body streamed through once, so memory stays bounded but the bandwidth cannot be reclaimed; and a container whose format cannot be identified from the first 1 MB is read in full, up to a 64 MB ceiling, before giving up.
 
 ## Recipes
 
