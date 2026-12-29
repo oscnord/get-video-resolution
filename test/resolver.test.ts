@@ -1,9 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { join } from "node:path";
 import { UnsupportedSourceError } from "../src/errors";
 import { getVideoResolution } from "../src/resolver";
 
-const fixturesDir = join(import.meta.dir, "fixtures");
+const fixturesDir = join(import.meta.dirname, "fixtures");
 
 describe("getVideoResolution", () => {
   test("routes .m3u8 to HLS parser and returns highest by default", async () => {

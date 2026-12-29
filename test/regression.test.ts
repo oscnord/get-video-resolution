@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { MediaParseError, NetworkError } from "../src/errors";
 import { parseAVI } from "../src/parsers/avi";
 import { parseDash } from "../src/parsers/dash";
@@ -50,7 +50,7 @@ describe("regression: DASH frameRate divide by zero", () => {
     </AdaptationSet>
   </Period>
 </MPD>`;
-    const fetchMock = mock(() =>
+    const fetchMock = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     const variants = await parseDash("https://example.com/manifest.mpd", {
@@ -68,7 +68,7 @@ describe("regression: DASH frameRate divide by zero", () => {
     </AdaptationSet>
   </Period>
 </MPD>`;
-    const fetchMock = mock(() =>
+    const fetchMock = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     const variants = await parseDash("https://example.com/manifest.mpd", {
@@ -101,7 +101,7 @@ describe("regression: ReadableStream input is capped", () => {
 
 describe("regression: loadManifest size cap", () => {
   test("rejects when content-length declares > 10 MB", async () => {
-    const fetchMock = mock(() =>
+    const fetchMock = vi.fn(() =>
       Promise.resolve(
         new Response("payload", {
           status: 200,
@@ -123,7 +123,7 @@ describe("regression: loadManifest size cap", () => {
         controller.enqueue(chunk);
       },
     });
-    const fetchMock = mock(() =>
+    const fetchMock = vi.fn(() =>
       Promise.resolve(new Response(stream, { status: 200 })),
     );
     await expect(

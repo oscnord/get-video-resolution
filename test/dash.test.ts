@@ -1,9 +1,9 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { join } from "node:path";
 import { ManifestParseError } from "../src/errors";
 import { parseDash } from "../src/parsers/dash";
 
-const fixturesDir = join(import.meta.dir, "fixtures");
+const fixturesDir = join(import.meta.dirname, "fixtures");
 
 describe("DASH parser", () => {
   test("returns all representations from an MPD manifest", async () => {
@@ -37,7 +37,7 @@ describe("DASH parser", () => {
     <Representation height="720" width="1280" bandwidth="2800000" codecs="avc1.4d4020" frameRate="30"/>
   </AdaptationSet></Period>
 </MPD>`;
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response(mpd, { status: 200 })),
     );
     const results = await parseDash("https://example.com/test.mpd", {
@@ -56,7 +56,7 @@ describe("DASH parser", () => {
     <Representation width="3840" height="2160" bandwidth="15000000" codecs="hvc1.2.4.L153.B0" frameRate="60"/>
   </AdaptationSet></Period>
 </MPD>`;
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response(mpd, { status: 200 })),
     );
     const results = await parseDash("https://example.com/manifest.mpd", {
@@ -83,7 +83,7 @@ describe("DASH parser", () => {
     </AdaptationSet>
   </Period>
 </MPD>`;
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response(mpd, { status: 200 })),
     );
     const results = await parseDash("https://example.com/manifest.mpd", {
@@ -103,7 +103,7 @@ describe("DASH parser", () => {
     </AdaptationSet>
   </Period>
 </MPD>`;
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response(mpd, { status: 200 })),
     );
     const results = await parseDash("https://example.com/manifest.mpd", {
@@ -127,7 +127,7 @@ describe("DASH parser", () => {
     </AdaptationSet>
   </Period>
 </MPD>`;
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response(mpd, { status: 200 })),
     );
     const results = await parseDash("https://example.com/manifest.mpd", {
@@ -188,7 +188,7 @@ describe("DASH parser", () => {
     <AdaptationSet mimeType="application/ttml+xml" lang="en" contentType="text"/>
   </Period>
 </MPD>`;
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response(mpd, { status: 200 })),
     );
     const results = await parseDash("https://example.com/manifest.mpd", {
@@ -202,7 +202,7 @@ describe("DASH parser", () => {
 
 const fromMpd = (mpd: string) =>
   parseDash("https://example.com/manifest.mpd", {
-    fetch: mock(() => Promise.resolve(new Response(mpd, { status: 200 }))),
+    fetch: vi.fn(() => Promise.resolve(new Response(mpd, { status: 200 }))),
   });
 
 describe("DASH: AdaptationSet attribute inheritance", () => {

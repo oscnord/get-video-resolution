@@ -1,9 +1,9 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { join } from "node:path";
 import { ManifestParseError } from "../src/errors";
 import { parseHls } from "../src/parsers/hls-playlist";
 
-const fixturesDir = join(import.meta.dir, "fixtures");
+const fixturesDir = join(import.meta.dirname, "fixtures");
 
 describe("HLS parser", () => {
   test("returns all variants from a manifest", async () => {
@@ -33,7 +33,7 @@ describe("HLS parser", () => {
     const manifest = `#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,CODECS="avc1.640028",FRAME-RATE=60
 1080p/playlist.m3u8`;
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     const results = await parseHls("https://example.com/master.m3u8", {
@@ -48,7 +48,7 @@ describe("HLS parser", () => {
 #EXT-X-KEY:METHOD=AES-128,URI="key.bin"
 #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2"
 1080p/playlist.m3u8`;
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     const results = await parseHls("https://example.com/master.m3u8", {
@@ -62,7 +62,7 @@ describe("HLS parser", () => {
 #EXT-X-KEY:METHOD=NONE
 #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,CODECS="avc1.640028"
 1080p/playlist.m3u8`;
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     const results = await parseHls("https://example.com/master.m3u8", {
@@ -77,7 +77,7 @@ describe("HLS parser", () => {
 #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",LANGUAGE="sv",NAME="Swedish",CHANNELS="2"
 #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2",AUDIO="audio"
 1080p/playlist.m3u8`;
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     const results = await parseHls("https://example.com/master.m3u8", {
@@ -94,7 +94,7 @@ describe("HLS parser", () => {
     const manifest = `#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2"
 1080p/playlist.m3u8`;
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     const results = await parseHls("https://example.com/master.m3u8", {
@@ -140,7 +140,7 @@ describe("HLS parser", () => {
 #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",LANGUAGE="sv",NAME="Swedish"
 #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,CODECS="avc1.640028"
 1080p/playlist.m3u8`;
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response(manifest, { status: 200 })),
     );
     const results = await parseHls("https://example.com/master.m3u8", {
@@ -154,7 +154,7 @@ describe("HLS parser", () => {
 
 const fromM3u8 = (m3u8: string) =>
   parseHls("https://example.com/master.m3u8", {
-    fetch: mock(() => Promise.resolve(new Response(m3u8, { status: 200 }))),
+    fetch: vi.fn(() => Promise.resolve(new Response(m3u8, { status: 200 }))),
   });
 
 describe("HLS: VIDEO-RANGE drives hdr", () => {

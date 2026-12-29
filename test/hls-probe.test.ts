@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { isEncrypted } from "../src/parsers/hls";
 import { getVideoResolution } from "../src/resolver";
 
 const fixture = (name: string) =>
-  readFile(join(import.meta.dir, "fixtures", name));
+  readFile(join(import.meta.dirname, "fixtures", name));
 const segment = await fixture("ts/h264_anamorphic_10bit.mpegts");
 const hevcSegment = await fixture("ts/hevc_hlg.mpegts");
 const mp4 = await fixture("h264_1080p.mp4");
@@ -27,7 +27,7 @@ next.ts
 
 /** A web server with these files. Records what was asked for. */
 function web(files: Record<string, string | Uint8Array>) {
-  return mock(async (url: string, init?: RequestInit) => {
+  return vi.fn(async (url: string, init?: RequestInit) => {
     const body = files[url];
     if (body === undefined) return new Response("", { status: 404 });
     const bytes = Buffer.from(body as string);
@@ -117,7 +117,7 @@ high.m3u8`;
 
   test("references are resolved against the address after a redirect", async () => {
     const files = web({ "https://edge.example/x/0.ts": segment });
-    const fetch = mock(async (url: string, init?: RequestInit) => {
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
       if (url !== "https://cdn.example/i.m3u8") return await files(url, init);
       const response = new Response(media("0.ts"));
       const final = { value: "https://edge.example/x/i.m3u8" };
@@ -274,7 +274,7 @@ test("an encrypted fMP4 is reported when only its header says so", async () => {
 
 describe("where a playlist can lead", () => {
   const REFUSED = /cannot be opened from it/;
-  const path = join(import.meta.dir, "fixtures", "h264_1080p.mp4");
+  const path = join(import.meta.dirname, "fixtures", "h264_1080p.mp4");
 
   test.each([`file://${path}`, "ftp://cdn.example/0.ts", "data:video/mp2t,"])(
     "from the web to %s: refused",
@@ -291,7 +291,7 @@ describe("where a playlist can lead", () => {
   );
 
   test("a response that claims to come from disk does not change the rule", async () => {
-    const fetch = mock(async () => {
+    const fetch = vi.fn(async () => {
       const response = new Response(media(path));
       return Object.defineProperty(response, "url", {
         value: "file:///i.m3u8",

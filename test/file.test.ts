@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { join } from "node:path";
 import { MediaParseError } from "../src/errors";
 import { parseAVI } from "../src/parsers/avi";
@@ -6,7 +6,7 @@ import { parseFile } from "../src/parsers/file";
 import { parseMP4 } from "../src/parsers/mp4";
 import { parseWebM } from "../src/parsers/webm";
 
-const fixtures = (name: string) => join(import.meta.dir, "fixtures", name);
+const fixtures = (name: string) => join(import.meta.dirname, "fixtures", name);
 
 describe("File parser", () => {
   test("returns resolution from a local MP4 file", async () => {
@@ -78,7 +78,7 @@ describe("HEVC 4K", () => {
 
   test("parses codec string starting with hvc1", async () => {
     const result = await parseFile(fixtures("hevc_4k.mp4"), {});
-    expect(result.codec).toStartWith("hvc1.");
+    expect(result.codec).toMatch(/^hvc1\./);
   });
 
   test("parses framerate", async () => {
@@ -456,7 +456,7 @@ describe("Range requests for URLs", () => {
   test("sends Range header for URL sources", async () => {
     const { readFile } = await import("node:fs/promises");
     const mp4Data = await readFile(fixtures("h264_1080p.mp4"));
-    const mockFetch = mock((_url: string, init?: RequestInit) => {
+    const mockFetch = vi.fn((_url: string, init?: RequestInit) => {
       const headers = init?.headers as Record<string, string> | undefined;
       if (headers?.Range) {
         return Promise.resolve(
@@ -481,7 +481,7 @@ describe("Range requests for URLs", () => {
   test("falls back to full download when Range not supported", async () => {
     const { readFile } = await import("node:fs/promises");
     const mp4Data = await readFile(fixtures("h264_1080p.mp4"));
-    const mockFetch = mock(() =>
+    const mockFetch = vi.fn(() =>
       Promise.resolve(new Response(mp4Data, { status: 200 })),
     );
     const result = await parseFile("https://example.com/video.mp4", {
@@ -495,7 +495,7 @@ describe("Range requests for URLs", () => {
     const { readFile } = await import("node:fs/promises");
     const mp4Data = await readFile(fixtures("h264_1080p.mp4"));
     let callCount = 0;
-    const mockFetch = mock((_url: string, init?: RequestInit) => {
+    const mockFetch = vi.fn((_url: string, init?: RequestInit) => {
       callCount++;
       const headers = init?.headers as Record<string, string> | undefined;
       if (callCount === 1 && headers?.Range) {
@@ -653,7 +653,7 @@ describe("MP4 metadata", () => {
 
 describe("Timeout handling", () => {
   test("respects timeout for URL fetches", async () => {
-    const slowFetch = mock(
+    const slowFetch = vi.fn(
       (_url: string, init?: RequestInit) =>
         new Promise<Response>((resolve, reject) => {
           const timer = setTimeout(

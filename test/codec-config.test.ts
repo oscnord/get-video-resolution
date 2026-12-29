@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -13,7 +13,7 @@ import { parseFile } from "../src/parsers/file";
 import { parseMP4 } from "../src/parsers/mp4";
 
 const fixture = (name: string) =>
-  join(import.meta.dir, "fixtures", "codecs", name);
+  join(import.meta.dirname, "fixtures", "codecs", name);
 
 describe("codec strings and bit depth come from the codec configuration", () => {
   test.each([

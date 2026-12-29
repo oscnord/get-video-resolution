@@ -1,8 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { join } from "node:path";
 import { getVideoResolution } from "../src/resolver";
 
-const fixture = (name: string) => join(import.meta.dir, "fixtures", name);
+const fixture = (name: string) => join(import.meta.dirname, "fixtures", name);
 
 describe("displayWidth and displayHeight", () => {
   test.each([
