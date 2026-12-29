@@ -31,7 +31,6 @@ jobs:
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
-      - uses: oven-sh/setup-bun@v2
       - run: pnpm install --frozen-lockfile
       # Refuse to publish a broken build. Mirrors the CI test+build job.
       - run: pnpm lint --quiet
