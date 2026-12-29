@@ -1,6 +1,6 @@
 {
   "name": "@oscnord/get-video-resolution",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "description": "Get video dimensions, duration, codec and other metadata from MP4, MOV, WebM, MKV, AVI, MPEG-TS, HLS and DASH. Works in Node.js and the browser, without ffmpeg or ffprobe.",
   "type": "module",
   "engines": {
