@@ -78,7 +78,7 @@
   "homepage": "https://github.com/oscnord/get-video-resolution#readme",
   "dependencies": {},
   "devDependencies": {
-    "@types/node": "^22.20.8",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "oxlint": "^1.99.0",
     "prettier": "^3.10.3",
